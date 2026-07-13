@@ -1,0 +1,403 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  isActive  Boolean  @default(true)
+  logoUrl   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users          User[]
+  tasks          Task[]
+  chatWorkspaces ChatWorkspace[]
+  auditLogs      AuditLog[]
+
+  @@index([isActive])
+}
+
+model Setting {
+  id             String   @id @default(uuid())
+  organizationId String?
+  key            String
+  value          String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([organizationId, key])
+}
+
+model User {
+  id                  String     @id @default(uuid())
+  email               String     @unique
+  passwordHash        String
+  fullName            String
+  role                Role       @default(USER)
+  status              UserStatus @default(ACTIVE)
+  organizationId      String?
+  isSuperAdmin        Boolean    @default(false)
+  mustChangePassword  Boolean    @default(true)
+  avatarUrl           String?
+  emailNotifications  Boolean    @default(true)
+  readReceiptsEnabled Boolean    @default(true)
+  emojiUsage          Json       @default("{}")
+  dateOfBirth         DateTime?
+  joinDate            DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  organization   Organization?         @relation(fields: [organizationId], references: [id])
+  tasksOwned     Task[]                @relation("TaskOwner")
+  taskAssignees  TaskAssignee[]
+  taskComments   TaskComment[]
+  activityLogs   TaskActivityLog[]
+  chatWorkspaces ChatWorkspaceMember[]
+  chatThreads    ChatThreadMember[]
+  chatMessages   ChatMessage[]
+  notifications  Notification[]
+  attachments    Attachment[]          @relation("UserAttachments")
+  auditLogs      AuditLog[]
+  reminders      Reminder[]
+
+  @@index([organizationId, status])
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  USER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model Task {
+  id              String        @id @default(uuid())
+  organizationId  String?
+  code            String
+  title           String
+  descriptionJson Json?
+  descriptionText String?
+  status          TaskStatus    @default(OPEN)
+  priority        TaskPriority  @default(MEDIUM)
+  startDate       DateTime?
+  dueDate         DateTime?
+  recurrence      Json?
+  ownerId         String
+  owner           User          @relation("TaskOwner", fields: [ownerId], references: [id])
+  organization    Organization? @relation(fields: [organizationId], references: [id])
+  isDeleted       Boolean       @default(false)
+  deletedAt       DateTime?
+  isArchived      Boolean       @default(false)
+  archivedAt      DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  assignees    TaskAssignee[]
+  comments     TaskComment[]
+  activityLogs TaskActivityLog[]
+  threadLinks  TaskThreadLink[]
+  reminders    Reminder[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isDeleted, isArchived, createdAt])
+  @@index([organizationId, status, isDeleted])
+  @@index([ownerId])
+  @@index([dueDate, isDeleted, status])
+}
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  PENDING
+  CANCELLED
+  COMPLETE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model TaskAssignee {
+  id        String   @id @default(uuid())
+  taskId    String
+  userId    String
+  task      Task     @relation(fields: [taskId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([taskId, userId])
+  @@index([userId])
+}
+
+model TaskComment {
+  id          String   @id @default(uuid())
+  taskId      String
+  userId      String
+  contentJson Json
+  contentText String
+  task        Task     @relation(fields: [taskId], references: [id])
+  user        User     @relation(fields: [userId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([taskId, createdAt])
+  @@index([userId])
+}
+
+model TaskActivityLog {
+  id        String   @id @default(uuid())
+  taskId    String
+  userId    String
+  action    String
+  details   Json?
+  task      Task     @relation(fields: [taskId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@index([taskId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model ChatWorkspace {
+  id             String   @id @default(uuid())
+  organizationId String?
+  name           String
+  description    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization?         @relation(fields: [organizationId], references: [id])
+  members      ChatWorkspaceMember[]
+  threads      ChatThread[]
+
+  @@index([organizationId, createdAt])
+}
+
+model ChatWorkspaceMember {
+  id          String        @id @default(uuid())
+  workspaceId String
+  userId      String
+  role        WorkspaceRole @default(MEMBER)
+  workspace   ChatWorkspace @relation(fields: [workspaceId], references: [id])
+  user        User          @relation(fields: [userId], references: [id])
+  createdAt   DateTime      @default(now())
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+enum WorkspaceRole {
+  ADMIN
+  MEMBER
+}
+
+model ChatThread {
+  id          String        @id @default(uuid())
+  workspaceId String
+  creatorId   String?
+  title       String
+  icon        String?
+  isPinned    Boolean       @default(false)
+  isDeleted   Boolean       @default(false)
+  deletedAt   DateTime?
+  workspace   ChatWorkspace @relation(fields: [workspaceId], references: [id])
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  members   ChatThreadMember[]
+  messages  ChatMessage[]
+  taskLinks TaskThreadLink[]
+
+  @@index([workspaceId, deletedAt, updatedAt])
+}
+
+model ChatThreadMember {
+  id                String     @id @default(uuid())
+  threadId          String
+  userId            String
+  thread            ChatThread @relation(fields: [threadId], references: [id])
+  user              User       @relation(fields: [userId], references: [id])
+  lastReadMessageId String?
+  lastReadAt        DateTime?
+  createdAt         DateTime   @default(now())
+
+  @@unique([threadId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id          String     @id @default(uuid())
+  threadId    String
+  userId      String
+  contentJson Json
+  contentText String
+  isPinned    Boolean    @default(false)
+  isDeleted   Boolean    @default(false)
+  deletedAt   DateTime?
+  reactions   Json       @default("{}")
+  thread      ChatThread @relation(fields: [threadId], references: [id])
+  user        User       @relation(fields: [userId], references: [id])
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  parentId      String?
+  parentMessage ChatMessage?  @relation("MessageReplies", fields: [parentId], references: [id])
+  replies       ChatMessage[] @relation("MessageReplies")
+  replyCount    Int           @default(0)
+
+  quotedMessageId String?
+  quotedMessage   ChatMessage?  @relation("MessageQuotes", fields: [quotedMessageId], references: [id])
+  quotes          ChatMessage[] @relation("MessageQuotes")
+
+  attachments ChatAttachment[]
+  mentions    Mention[]
+  reminders   Reminder[]
+
+  @@index([threadId, parentId, createdAt])
+  @@index([parentId])
+  @@index([quotedMessageId])
+  @@index([userId])
+  @@index([deletedAt])
+}
+
+model ChatAttachment {
+  id        String      @id @default(uuid())
+  messageId String
+  fileUrl   String
+  fileName  String
+  fileSize  Int
+  mimeType  String
+  message   ChatMessage @relation(fields: [messageId], references: [id])
+  createdAt DateTime    @default(now())
+
+  @@index([messageId])
+}
+
+model TaskThreadLink {
+  id        String     @id @default(uuid())
+  taskId    String
+  threadId  String
+  task      Task       @relation(fields: [taskId], references: [id])
+  thread    ChatThread @relation(fields: [threadId], references: [id])
+  createdAt DateTime   @default(now())
+
+  @@unique([taskId, threadId])
+  @@index([threadId])
+}
+
+model Mention {
+  id        String      @id @default(uuid())
+  messageId String
+  userId    String
+  message   ChatMessage @relation(fields: [messageId], references: [id])
+  createdAt DateTime    @default(now())
+
+  @@index([messageId])
+  @@index([userId])
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  type      NotificationType
+  title     String
+  content   String
+  targetId  String?
+  targetUrl String?
+  isRead    Boolean          @default(false)
+  user      User             @relation(fields: [userId], references: [id])
+  createdAt DateTime         @default(now())
+
+  @@index([userId, isRead, createdAt])
+}
+
+enum NotificationType {
+  MENTION
+  TASK_ASSIGNED
+  DEADLINE_WARNING
+  CHAT_MESSAGE
+  REMINDER
+}
+
+model Attachment {
+  id         String   @id @default(uuid())
+  filename   String
+  url        String
+  size       Int?
+  mimetype   String?
+  uploaderId String
+  uploader   User     @relation("UserAttachments", fields: [uploaderId], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@index([uploaderId, createdAt])
+  @@index([url])
+}
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  userId         String?
+  organizationId String?
+  action         String
+  entity         String?
+  entityId       String?
+  details        Json?
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime @default(now())
+
+  user         User?         @relation(fields: [userId], references: [id])
+  organization Organization? @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Reminder {
+  id              String       @id @default(uuid())
+  userId          String
+  user            User         @relation(fields: [userId], references: [id])
+  title           String
+  description     String?
+  remindAt        DateTime
+  recurrence      Json?
+  notifyBefore    Json?
+  taskId          String?
+  task            Task?        @relation(fields: [taskId], references: [id])
+  messageId       String?
+  message         ChatMessage? @relation(fields: [messageId], references: [id])
+  threadId        String?
+  isActive        Boolean      @default(true)
+  lastFiredYmd    String?
+  lastPreFiredYmd String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([userId, isActive, remindAt])
+  @@index([taskId])
+  @@index([messageId])
+  @@index([threadId])
+}
+
+model Webhook {
+  id        String   @id @default(uuid())
+  name      String
+  url       String
+  secret    String?
+  events    String[]
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
