@@ -34,3 +34,11 @@ prisma/*.db-*
 .vercel/
 .claude/
 .superpowers/
+.code-review-graph/
+
+# local product planning and handover documents
+*.docx
+9Chum_Manager_PRD_v1.md
+9chum-manager-tech-stack.md
+HANDOVER.md
+docs/superpowers/
