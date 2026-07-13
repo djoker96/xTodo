@@ -25,6 +25,12 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      # npm ci restores optional native packages from the lockfile's host platform.
+      # The lockfile was generated on macOS, so ensure the Linux lightningcss
+      # binary used by the Next.js build is present on the Ubuntu runner.
+      - run: |
+          LIGHTNINGCSS_VERSION=$(node -p "require('./package-lock.json').packages['apps/web/node_modules/lightningcss'].version")
+          npm install --no-save --package-lock=false --ignore-scripts "lightningcss-linux-x64-gnu@${LIGHTNINGCSS_VERSION}" -w apps/web
       - run: npx prisma generate
       - run: npm run verify
       - run: npm audit --omit=dev --audit-level=high
