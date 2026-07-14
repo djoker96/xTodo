@@ -10,11 +10,15 @@ import {
 import { OrganizationsService } from './organizations.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { SuperAdminGuard } from '../auth/super-admin.guard';
+import { ChatGateway } from '../chat/chat.gateway';
 
 @UseGuards(JwtAuthGuard, SuperAdminGuard)
 @Controller('organizations')
 export class OrganizationsController {
-  constructor(private readonly organizationsService: OrganizationsService) {}
+  constructor(
+    private readonly organizationsService: OrganizationsService,
+    private readonly chatGateway: ChatGateway,
+  ) {}
 
   @Get()
   findAll() {
@@ -27,8 +31,12 @@ export class OrganizationsController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() body: any) {
-    return this.organizationsService.update(id, body);
+  async update(@Param('id') id: string, @Body() body: any) {
+    const organization = await this.organizationsService.update(id, body);
+    if (body.isActive === false) {
+      this.chatGateway.disconnectOrganization(organization.id);
+    }
+    return organization;
   }
 
   @Get(':id/admins')
@@ -42,11 +50,19 @@ export class OrganizationsController {
   }
 
   @Patch(':id/admins/:userId')
-  updateAdmin(
+  async updateAdmin(
     @Param('id') id: string,
     @Param('userId') userId: string,
     @Body() body: any,
   ) {
-    return this.organizationsService.updateAdmin(id, userId, body);
+    const admin = await this.organizationsService.updateAdmin(id, userId, body);
+    if (
+      body.password ||
+      body.status === 'ACTIVE' ||
+      body.status === 'INACTIVE'
+    ) {
+      this.chatGateway.disconnectUser(userId);
+    }
+    return admin;
   }
 }

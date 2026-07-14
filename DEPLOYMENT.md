@@ -15,12 +15,15 @@ The production stack exposes the web and API containers on loopback only. Put Ng
      npx prisma migrate resolve --applied 20260714000000_baseline
    ```
 
-   The following index migration remains pending and will be applied normally.
+   The remaining migrations (indexes and session version) stay pending and
+   will be applied normally.
 
 6. Start with `docker compose --env-file .env -f docker-compose.prod.yml up -d`.
 7. Check container health, then validate Nginx with `nginx -t` before reloading it.
 
 The API container runs `prisma migrate deploy` before starting. Never run `migrate dev`, `db push`, or seed/backfill scripts against production during a routine deployment.
+
+The supplied Compose stack runs one API instance. Before scaling it horizontally, configure a shared Socket.IO adapter so session revocations and private-thread access changes reach sockets on every instance.
 
 ## Release checks
 

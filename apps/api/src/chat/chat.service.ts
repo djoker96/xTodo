@@ -14,6 +14,7 @@ import {
   emailAddress,
   optionalString,
   requiredString,
+  uploadPath,
   uniqueStringArray,
 } from '../common/validation';
 
@@ -459,8 +460,15 @@ export class ChatService {
       }
     }
 
-    return this.prisma.chatThreadMember.delete({
-      where: { threadId_userId: { threadId, userId: userIdToRemove } },
+    return this.prisma.$transaction(async (tx) => {
+      const member = await tx.chatThreadMember.delete({
+        where: { threadId_userId: { threadId, userId: userIdToRemove } },
+      });
+      await tx.reminder.updateMany({
+        where: { userId: userIdToRemove, threadId, isActive: true },
+        data: { isActive: false },
+      });
+      return member;
     });
   }
 
@@ -588,6 +596,17 @@ export class ChatService {
       'Nội dung tin nhắn',
       20_000,
     );
+    if (contentJson?.fileUrl !== undefined) {
+      const fileUrl = uploadPath(contentJson.fileUrl, 'Tệp chat');
+      if (!fileUrl) throw new BadRequestException('Tệp chat không hợp lệ');
+      const attachment = await this.prisma.attachment.findFirst({
+        where: { url: fileUrl, uploaderId: actor.id },
+        select: { id: true },
+      });
+      if (!attachment) {
+        throw new BadRequestException('Tệp chat phải là tệp do bạn tải lên');
+      }
+    }
     if (parentId) {
       const parent = await this.prisma.chatMessage.findFirst({
         where: { id: parentId, threadId },
@@ -768,7 +787,12 @@ export class ChatService {
     const safeQuery = requiredString(query, 'Từ khóa', 200);
     return this.prisma.chatMessage.findMany({
       where: {
-        thread: { workspaceId },
+        thread: {
+          workspaceId,
+          ...(actor.isSuperAdmin
+            ? {}
+            : { members: { some: { userId: actor.id } } }),
+        },
         contentText: { contains: safeQuery, mode: 'insensitive' },
       },
       include: {

@@ -108,6 +108,11 @@ export class UsersService {
     const user = await this.prisma.user.findFirst({ where: { id } });
     if (!user) throw new NotFoundException('User not found');
 
+    const invalidatesSessions =
+      data.password !== undefined ||
+      data.role !== undefined ||
+      data.status !== undefined;
+
     if (data.fullName !== undefined)
       data.fullName = requiredString(data.fullName, 'Họ tên', 200);
     if (data.role !== undefined)
@@ -122,11 +127,23 @@ export class UsersService {
       data.dateOfBirth = optionalDate(data.dateOfBirth, 'Ngày sinh');
     if (data.joinDate !== undefined)
       data.joinDate = optionalDate(data.joinDate, 'Ngày tham gia');
+    if (data.avatarUrl) {
+      const attachment = await this.prisma.attachment.findFirst({
+        where: { url: data.avatarUrl, uploaderId: id },
+        select: { id: true },
+      });
+      if (!attachment) {
+        throw new BadRequestException(
+          'Ảnh đại diện phải là tệp do chính bạn tải lên',
+        );
+      }
+    }
     if (data.password) {
       assertStrongPassword(data.password);
       data.passwordHash = await bcrypt.hash(data.password, 10);
       delete data.password;
     }
+    if (invalidatesSessions) data.sessionVersion = { increment: 1 };
 
     const updated = await this.prisma.user.update({
       where: { id },
@@ -145,7 +162,7 @@ export class UsersService {
     if (!user) throw new NotFoundException('User not found');
     await this.prisma.user.update({
       where: { id },
-      data: { status: 'INACTIVE' },
+      data: { status: 'INACTIVE', sessionVersion: { increment: 1 } },
     });
     return { success: true };
   }
@@ -157,7 +174,11 @@ export class UsersService {
     const passwordHash = await bcrypt.hash(password, 10);
     await this.prisma.user.update({
       where: { id },
-      data: { passwordHash, mustChangePassword: true },
+      data: {
+        passwordHash,
+        mustChangePassword: true,
+        sessionVersion: { increment: 1 },
+      },
     });
     return { success: true, temporaryPassword: password };
   }
@@ -175,10 +196,15 @@ export class UsersService {
 
     assertStrongPassword(nextPassword);
     const passwordHash = await bcrypt.hash(nextPassword, 10);
-    await this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash, mustChangePassword: false },
+      data: {
+        passwordHash,
+        mustChangePassword: false,
+        sessionVersion: { increment: 1 },
+      },
+      select: { sessionVersion: true },
     });
-    return { success: true };
+    return { success: true, sessionVersion: updated.sessionVersion };
   }
 }

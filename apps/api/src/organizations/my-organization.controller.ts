@@ -28,6 +28,7 @@ export class MyOrganizationController {
     }
     return this.organizationsService.updateCurrentLogo(
       user.organizationId,
+      user.id,
       body.logoUrl ?? null,
     );
   }

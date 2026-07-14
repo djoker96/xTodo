@@ -15,6 +15,8 @@ import { ChatActor, ChatService } from './chat.service';
 import { PrismaService } from '../prisma.service';
 import { isAllowedOrigin } from '../common/cors';
 
+type SocketJwtPayload = { sub: string; sv: number; exp: number };
+
 @WebSocketGateway({
   cors: {
     origin: (origin, callback) => callback(null, isAllowedOrigin(origin)),
@@ -46,9 +48,12 @@ export class ChatGateway
         const token = client.handshake.auth?.token || cookieToken;
         if (!token) throw new Error('Missing token');
 
-        const payload = await this.jwtService.verifyAsync<{ sub: string }>(
+        const payload = await this.jwtService.verifyAsync<SocketJwtPayload>(
           decodeURIComponent(token),
         );
+        if (!Number.isInteger(payload.sv) || !Number.isInteger(payload.exp)) {
+          throw new Error('Invalid token');
+        }
         const user = await this.prisma.user.findUnique({
           where: { id: payload.sub },
           select: {
@@ -56,6 +61,7 @@ export class ChatGateway
             role: true,
             status: true,
             mustChangePassword: true,
+            sessionVersion: true,
             organizationId: true,
             isSuperAdmin: true,
             organization: { select: { isActive: true } },
@@ -65,6 +71,7 @@ export class ChatGateway
           !user ||
           user.status !== 'ACTIVE' ||
           user.mustChangePassword ||
+          user.sessionVersion !== payload.sv ||
           user.organization?.isActive === false
         ) {
           throw new Error('Inactive user');
@@ -75,6 +82,12 @@ export class ChatGateway
           organizationId: user.organizationId,
           isSuperAdmin: user.isSuperAdmin,
         } satisfies ChatActor;
+        client.data.sessionVersion = payload.sv;
+        client.data.expiresAt = payload.exp;
+        client.data.expiryTimer = setTimeout(
+          () => client.disconnect(true),
+          Math.max(0, payload.exp * 1_000 - Date.now()),
+        );
         client.use((_event, eventNext) => {
           const now = Date.now();
           const windowStartedAt = Number(client.data.rateWindowStartedAt ?? 0);
@@ -96,18 +109,56 @@ export class ChatGateway
     });
   }
 
-  private actor(client: Socket): ChatActor {
+  private async actor(client: Socket): Promise<ChatActor> {
     const actor = client.data.actor as ChatActor | undefined;
-    if (!actor) throw new WsException('Unauthorized');
+    const sessionVersion = client.data.sessionVersion;
+    const expiresAt = client.data.expiresAt;
+    if (
+      !actor ||
+      !Number.isInteger(sessionVersion) ||
+      !Number.isInteger(expiresAt) ||
+      expiresAt * 1_000 <= Date.now()
+    ) {
+      client.disconnect(true);
+      throw new WsException('Unauthorized');
+    }
+
     return actor;
   }
 
   handleConnection(client: Socket) {
-    const actor = this.actor(client);
+    const actor = client.data.actor as ChatActor | undefined;
+    if (!actor) return client.disconnect(true);
     client.join(`user_${actor.id}`);
   }
 
-  handleDisconnect() {}
+  handleDisconnect(client: Socket) {
+    const expiryTimer = client.data.expiryTimer as
+      ReturnType<typeof setTimeout> | undefined;
+    if (expiryTimer) clearTimeout(expiryTimer);
+  }
+
+  disconnectUser(userId: string) {
+    this.server?.in(`user_${userId}`).disconnectSockets(true);
+  }
+
+  disconnectOrganization(organizationId: string) {
+    if (!this.server) return;
+    for (const socket of this.server.sockets.sockets.values()) {
+      const actor = socket.data.actor as ChatActor | undefined;
+      if (actor?.organizationId === organizationId) socket.disconnect(true);
+    }
+  }
+
+  evictUserFromThread(threadId: string, userId: string) {
+    if (!this.server) return;
+    for (const socket of this.server.sockets.sockets.values()) {
+      const actor = socket.data.actor as ChatActor | undefined;
+      if (actor?.id !== userId) continue;
+      socket.leave(threadId);
+      socket.emit('threadAccessRevoked', { threadId });
+    }
+  }
 
   @SubscribeMessage('joinThread')
   async handleJoinThread(
@@ -116,16 +167,17 @@ export class ChatGateway
   ) {
     await this.chatService.requireThreadAccess(
       data.threadId,
-      this.actor(client),
+      await this.actor(client),
     );
     client.join(data.threadId);
   }
 
   @SubscribeMessage('leaveThread')
-  handleLeaveThread(
+  async handleLeaveThread(
     @MessageBody() data: { threadId: string },
     @ConnectedSocket() client: Socket,
   ) {
+    await this.actor(client);
     client.leave(data.threadId);
   }
 
@@ -144,7 +196,7 @@ export class ChatGateway
   ) {
     const message = await this.chatService.saveMessage(
       data.threadId,
-      this.actor(client),
+      await this.actor(client),
       data.contentJson,
       data.contentText,
       data.mentions,
@@ -171,7 +223,7 @@ export class ChatGateway
     const message = await this.chatService.pinMessage(
       data.messageId,
       data.isPinned,
-      this.actor(client),
+      await this.actor(client),
     );
     this.server.to(message.threadId).emit('messagePinned', message);
   }
@@ -183,7 +235,7 @@ export class ChatGateway
   ) {
     const message = await this.chatService.deleteMessage(
       data.messageId,
-      this.actor(client),
+      await this.actor(client),
     );
     if (message) {
       this.server.to(message.threadId).emit('messageDeleted', message);
@@ -197,7 +249,7 @@ export class ChatGateway
   ) {
     const thread = await this.chatService.deleteThread(
       data.threadId,
-      this.actor(client),
+      await this.actor(client),
     );
     if (thread) {
       // In a real app we might broadcast to the workspace room
@@ -210,7 +262,7 @@ export class ChatGateway
     @MessageBody() data: { messageId: string; emoji: string },
     @ConnectedSocket() client: Socket,
   ) {
-    const actor = this.actor(client);
+    const actor = await this.actor(client);
     const result = await this.chatService.toggleReaction(
       data.messageId,
       actor,
@@ -233,7 +285,7 @@ export class ChatGateway
     @MessageBody() data: { threadId: string },
     @ConnectedSocket() client: Socket,
   ) {
-    const actor = this.actor(client);
+    const actor = await this.actor(client);
     await this.chatService.requireThreadAccess(data.threadId, actor);
     client
       .to(data.threadId)
@@ -245,7 +297,7 @@ export class ChatGateway
     @MessageBody() data: { threadId: string },
     @ConnectedSocket() client: Socket,
   ) {
-    const actor = this.actor(client);
+    const actor = await this.actor(client);
     await this.chatService.requireThreadAccess(data.threadId, actor);
     client
       .to(data.threadId)
@@ -257,7 +309,7 @@ export class ChatGateway
     @MessageBody() data: { threadId: string; messageId: string },
     @ConnectedSocket() client: Socket,
   ) {
-    const actor = this.actor(client);
+    const actor = await this.actor(client);
     const recipients = await this.chatService.markThreadRead(
       data.threadId,
       actor,

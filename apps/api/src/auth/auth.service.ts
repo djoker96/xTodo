@@ -37,16 +37,45 @@ export class AuthService {
   }
 
   async login(user: any) {
+    const { sessionVersion, ...safeUser } = user;
     const payload = {
-      email: user.email,
-      sub: user.id,
-      role: user.role,
-      organizationId: user.organizationId ?? null,
-      isSuperAdmin: !!user.isSuperAdmin,
+      email: safeUser.email,
+      sub: safeUser.id,
+      role: safeUser.role,
+      organizationId: safeUser.organizationId ?? null,
+      isSuperAdmin: !!safeUser.isSuperAdmin,
+      sv: sessionVersion,
     };
     return {
       access_token: this.jwtService.sign(payload),
-      user,
+      user: safeUser,
     };
+  }
+
+  async revokeSessionForToken(token?: string): Promise<string | null> {
+    if (!token) return null;
+
+    try {
+      const payload = await this.jwtService.verifyAsync<{
+        sub?: unknown;
+        sv?: unknown;
+      }>(token);
+      if (
+        typeof payload.sub !== 'string' ||
+        typeof payload.sv !== 'number' ||
+        !Number.isInteger(payload.sv)
+      ) {
+        return null;
+      }
+
+      const result = await this.prisma.user.updateMany({
+        where: { id: payload.sub, sessionVersion: payload.sv },
+        data: { sessionVersion: { increment: 1 } },
+      });
+      return result.count === 1 ? payload.sub : null;
+    } catch {
+      // Logout must still clear a malformed, expired, or already-revoked cookie.
+      return null;
+    }
   }
 }

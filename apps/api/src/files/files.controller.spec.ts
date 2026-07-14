@@ -3,6 +3,7 @@ import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
 import {
   CHAT_FILE_LIMIT_BYTES,
   FilesController,
+  UploadsController,
   hasValidFileSignature,
   isAllowedUpload,
   STORAGE_LIMIT_BYTES,
@@ -42,14 +43,7 @@ describe('FilesController', () => {
   let tempDir: string;
   let textPath: string;
   let webpPath: string;
-  let prisma: {
-    attachment: {
-      aggregate: jest.Mock;
-      create: jest.Mock;
-      findMany: jest.Mock;
-      deleteMany: jest.Mock;
-    };
-  };
+  let prisma: any;
 
   beforeEach(async () => {
     prisma = {
@@ -59,7 +53,9 @@ describe('FilesController', () => {
         findMany: jest.fn(),
         deleteMany: jest.fn(),
       },
+      $executeRaw: jest.fn(),
     };
+    prisma.$transaction = jest.fn(async (callback) => callback(prisma));
     const module = await Test.createTestingModule({
       controllers: [FilesController],
       providers: [{ provide: PrismaService, useValue: prisma }],
@@ -129,6 +125,7 @@ describe('FilesController', () => {
         'Dung lượng của bạn không còn trống để lưu trữ tệp tin.',
       );
       expect(prisma.attachment.create).not.toHaveBeenCalled();
+      expect(prisma.$executeRaw).toHaveBeenCalled();
     });
 
     it('accepts an upload that fits in the remaining quota', async () => {
@@ -147,6 +144,7 @@ describe('FilesController', () => {
         },
       });
       expect(res.url).toBe('/uploads/x.txt');
+      expect(prisma.$executeRaw).toHaveBeenCalled();
     });
 
     it('rejects a chat file larger than 10 MB', async () => {
@@ -210,6 +208,46 @@ describe('FilesController', () => {
         deleted: 0,
       });
       expect(prisma.attachment.deleteMany).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('UploadsController', () => {
+  it('requires thread membership before serving a chat attachment to a non-owner', async () => {
+    const prisma: any = {
+      attachment: {
+        findFirst: jest.fn().mockResolvedValue({
+          url: '/uploads/chat.png',
+          filename: 'chat.png',
+          mimetype: 'image/png',
+          uploaderId: 'owner',
+        }),
+      },
+      user: { findFirst: jest.fn().mockResolvedValue(null) },
+      organization: { findFirst: jest.fn().mockResolvedValue(null) },
+      chatMessage: { findFirst: jest.fn().mockResolvedValue({ id: 'm1' }) },
+    };
+    const controller = new UploadsController(prisma);
+    const response: any = { setHeader: jest.fn(), sendFile: jest.fn() };
+
+    await controller.readFile(
+      'chat.png',
+      {
+        user: {
+          id: 'member',
+          organizationId: 'org-1',
+          isSuperAdmin: false,
+        },
+      } as any,
+      response,
+    );
+
+    expect(prisma.chatMessage.findFirst).toHaveBeenCalledWith({
+      where: {
+        contentJson: { path: ['fileUrl'], equals: '/uploads/chat.png' },
+        thread: { members: { some: { userId: 'member' } } },
+      },
+      select: { id: true },
     });
   });
 });

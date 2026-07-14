@@ -189,25 +189,32 @@ export class FilesController {
       throw error;
     }
     const userId = (req.user as any).id;
-    const used = await this.getUsedBytes(userId);
-    if (used + file.size > STORAGE_LIMIT_BYTES) {
-      // multer already wrote the file to disk before this handler runs — remove it
-      await unlink(file.path).catch(() => {});
-      throw new PayloadTooLargeException(
-        'Dung lượng của bạn không còn trống để lưu trữ tệp tin.',
-      );
-    }
     const url = `/uploads/${file.filename}`;
     let attachment;
     try {
-      attachment = await this.prisma.attachment.create({
-        data: {
-          filename: file.originalname,
-          url: url,
-          size: file.size,
-          mimetype: file.mimetype,
-          uploaderId: userId,
-        },
+      attachment = await this.prisma.$transaction(async (tx) => {
+        // Serialize quota reservations for one uploader; PostgreSQL releases
+        // this advisory lock automatically when the transaction ends.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
+        const aggregate = await tx.attachment.aggregate({
+          _sum: { size: true },
+          where: { uploaderId: userId },
+        });
+        const used = aggregate._sum.size ?? 0;
+        if (used + file.size > STORAGE_LIMIT_BYTES) {
+          throw new PayloadTooLargeException(
+            'Dung lượng của bạn không còn trống để lưu trữ tệp tin.',
+          );
+        }
+        return tx.attachment.create({
+          data: {
+            filename: file.originalname,
+            url,
+            size: file.size,
+            mimetype: file.mimetype,
+            uploaderId: userId,
+          },
+        });
       });
     } catch (error) {
       await unlink(file.path).catch(() => {});
@@ -325,7 +332,6 @@ export class UploadsController {
           where: {
             contentJson: { path: ['fileUrl'], equals: url },
             thread: {
-              workspace: { organizationId: user.organizationId },
               members: { some: { userId: user.id } },
             },
           },

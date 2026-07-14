@@ -337,14 +337,30 @@ export default function ChatPage() {
     const handleThreadCreated = () => fetchThreads();
     const handleFrequentEmojisUpdated = (emojis: string[]) =>
       setFrequentEmojis(emojis);
+    const handleThreadAccessRevoked = ({ threadId }: { threadId: string }) => {
+      setThreads((currentThreads) =>
+        currentThreads.filter((thread) => thread.id !== threadId),
+      );
+      if (selectedThread?.id === threadId) {
+        setSelectedThread(null);
+        setMessages([]);
+        setTypingUsers({});
+        setReadReceipts({});
+        setActiveThreadMessage(null);
+        setReplyingToMessage(null);
+        setShowThreadSettings(false);
+      }
+      fetchThreads();
+    };
     socket.on("threadCreated", handleThreadCreated);
     socket.on("frequentEmojisUpdated", handleFrequentEmojisUpdated);
+    socket.on("threadAccessRevoked", handleThreadAccessRevoked);
     return () => {
       socket.off("threadCreated", handleThreadCreated);
       socket.off("frequentEmojisUpdated", handleFrequentEmojisUpdated);
+      socket.off("threadAccessRevoked", handleThreadAccessRevoked);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [socket, user]);
+  }, [socket, user, selectedThread]);
 
   useEffect(() => {
     if (selectedWorkspace) {

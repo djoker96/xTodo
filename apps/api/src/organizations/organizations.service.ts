@@ -67,24 +67,52 @@ export class OrganizationsService {
   async update(id: string, data: { name?: string; isActive?: boolean }) {
     const org = await this.prisma.organization.findUnique({ where: { id } });
     if (!org) throw new NotFoundException('Không tìm thấy công ty');
-    return this.prisma.organization.update({
-      where: { id },
-      data: {
-        name:
-          data.name === undefined
-            ? undefined
-            : requiredString(data.name, 'Tên công ty', 200),
-        isActive:
-          typeof data.isActive === 'boolean' ? data.isActive : undefined,
-      },
+    const updateData = {
+      name:
+        data.name === undefined
+          ? undefined
+          : requiredString(data.name, 'Tên công ty', 200),
+      isActive: typeof data.isActive === 'boolean' ? data.isActive : undefined,
+    };
+    if (!(org.isActive && data.isActive === false)) {
+      return this.prisma.organization.update({
+        where: { id },
+        data: updateData,
+      });
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const organization = await tx.organization.update({
+        where: { id },
+        data: updateData,
+      });
+      await tx.user.updateMany({
+        where: { organizationId: id },
+        data: { sessionVersion: { increment: 1 } },
+      });
+      return organization;
     });
   }
 
   // Admin công ty tự set/gỡ logo org mình. organizationId lấy từ token (không nhận từ body).
-  async updateCurrentLogo(organizationId: string, logoUrl: string | null) {
+  async updateCurrentLogo(
+    organizationId: string,
+    userId: string,
+    logoUrl: string | null,
+  ) {
+    const safeLogoUrl = uploadPath(logoUrl, 'Logo');
+    if (safeLogoUrl) {
+      const attachment = await this.prisma.attachment.findFirst({
+        where: { url: safeLogoUrl, uploaderId: userId },
+        select: { id: true },
+      });
+      if (!attachment) {
+        throw new BadRequestException('Logo phải là tệp do chính bạn tải lên');
+      }
+    }
     return this.prisma.organization.update({
       where: { id: organizationId },
-      data: { logoUrl: uploadPath(logoUrl, 'Logo') },
+      data: { logoUrl: safeLogoUrl },
       select: { id: true, logoUrl: true },
     });
   }
@@ -159,13 +187,18 @@ export class OrganizationsService {
     if (!target)
       throw new NotFoundException('Không tìm thấy admin trong công ty này');
     const patch: any = {};
+    let invalidatesSessions = false;
     if (data.password) {
       assertStrongPassword(data.password);
       patch.passwordHash = await bcrypt.hash(data.password, 10);
       patch.mustChangePassword = true;
+      invalidatesSessions = true;
     }
-    if (data.status === 'ACTIVE' || data.status === 'INACTIVE')
+    if (data.status === 'ACTIVE' || data.status === 'INACTIVE') {
       patch.status = data.status;
+      invalidatesSessions = true;
+    }
+    if (invalidatesSessions) patch.sessionVersion = { increment: 1 };
     return this.prisma.user.update({
       where: { id: userId },
       data: patch,

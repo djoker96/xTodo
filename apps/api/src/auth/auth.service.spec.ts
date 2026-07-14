@@ -63,4 +63,56 @@ describe('AuthService.validateUser', () => {
     });
     expect(await svc.validateUser('c@b.c', 'pw')).toBeNull();
   });
+
+  it('adds session version to the token without exposing it to the client', async () => {
+    const jwt = { sign: jest.fn().mockReturnValue('tok') };
+    const service = new AuthService(
+      { user: { findUnique: jest.fn() } } as any,
+      jwt as any,
+    );
+
+    const result = await service.login({
+      id: 'u1',
+      email: 'a@b.c',
+      role: 'USER',
+      organizationId: 'o1',
+      isSuperAdmin: false,
+      sessionVersion: 4,
+    });
+
+    expect(jwt.sign).toHaveBeenCalledWith(
+      expect.objectContaining({ sub: 'u1', sv: 4 }),
+    );
+    expect(result.user.sessionVersion).toBeUndefined();
+  });
+
+  it('revokes only the session represented by a valid current token', async () => {
+    const prisma = {
+      user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    const jwt = {
+      verifyAsync: jest.fn().mockResolvedValue({ sub: 'u1', sv: 4 }),
+    };
+    const service = new AuthService(prisma as any, jwt as any);
+
+    await expect(service.revokeSessionForToken('token')).resolves.toBe('u1');
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'u1', sessionVersion: 4 },
+      data: { sessionVersion: { increment: 1 } },
+    });
+  });
+
+  it('does not revoke a newer session when the submitted token is stale', async () => {
+    const prisma = {
+      user: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    };
+    const jwt = {
+      verifyAsync: jest.fn().mockResolvedValue({ sub: 'u1', sv: 3 }),
+    };
+    const service = new AuthService(prisma as any, jwt as any);
+
+    await expect(
+      service.revokeSessionForToken('stale-token'),
+    ).resolves.toBeNull();
+  });
 });

@@ -10,14 +10,32 @@ describe('OrganizationsService.updateCurrentLogo', () => {
     const update = jest
       .fn()
       .mockResolvedValue({ id: 'o1', logoUrl: '/uploads/l.png' });
-    const svc = svcWith({ organization: { update } });
-    const res = await svc.updateCurrentLogo('o1', '/uploads/l.png');
+    const attachment = { findFirst: jest.fn().mockResolvedValue({ id: 'a1' }) };
+    const svc = svcWith({ organization: { update }, attachment });
+    const res = await svc.updateCurrentLogo('o1', 'u1', '/uploads/l.png');
+    expect(attachment.findFirst).toHaveBeenCalledWith({
+      where: { url: '/uploads/l.png', uploaderId: 'u1' },
+      select: { id: true },
+    });
     expect(update).toHaveBeenCalledWith({
       where: { id: 'o1' },
       data: { logoUrl: '/uploads/l.png' },
       select: { id: true, logoUrl: true },
     });
     expect(res.logoUrl).toBe('/uploads/l.png');
+  });
+
+  it('rejects a logo uploaded by another user', async () => {
+    const update = jest.fn();
+    const svc = svcWith({
+      organization: { update },
+      attachment: { findFirst: jest.fn().mockResolvedValue(null) },
+    });
+
+    await expect(
+      svc.updateCurrentLogo('o1', 'u1', '/uploads/foreign.png'),
+    ).rejects.toThrow('Logo phải là tệp do chính bạn tải lên');
+    expect(update).not.toHaveBeenCalled();
   });
 });
 
@@ -99,9 +117,34 @@ describe('OrganizationsService admin mgmt', () => {
     });
     expect(update).toHaveBeenCalledWith({
       where: { id: 'a1' },
-      data: { status: 'INACTIVE' },
+      data: {
+        status: 'INACTIVE',
+        sessionVersion: { increment: 1 },
+      },
       select: ADMIN_SELECT,
     });
     expect(res.status).toBe('INACTIVE');
+  });
+});
+
+describe('OrganizationsService.update', () => {
+  it('revokes every organization session when the organization is deactivated', async () => {
+    const update = jest.fn().mockResolvedValue({ id: 'o1', isActive: false });
+    const updateMany = jest.fn().mockResolvedValue({ count: 2 });
+    const tx = { organization: { update }, user: { updateMany } };
+    const prisma: any = {
+      organization: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'o1', isActive: true }),
+      },
+      $transaction: jest.fn((callback) => callback(tx)),
+    };
+
+    await expect(
+      svcWith(prisma).update('o1', { isActive: false }),
+    ).resolves.toEqual({ id: 'o1', isActive: false });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { organizationId: 'o1' },
+      data: { sessionVersion: { increment: 1 } },
+    });
   });
 });

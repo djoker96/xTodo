@@ -84,11 +84,11 @@ export class RemindersService {
       if (!task) throw new NotFoundException('Không tìm thấy công việc');
     }
     if (data.messageId) {
-      // Chỉ cho gắn tin nhắn thuộc workspace mà người dùng là thành viên (chống IDOR đọc lén tin nhắn)
+      // Chỉ cho gắn tin nhắn thuộc thread mà người dùng là thành viên (chống IDOR đọc lén tin nhắn riêng)
       const msg = await this.prisma.chatMessage.findFirst({
         where: {
           id: data.messageId,
-          thread: { workspace: { members: { some: { userId } } } },
+          thread: { members: { some: { userId } } },
         },
       });
       if (!msg) throw new NotFoundException('Không tìm thấy tin nhắn');
@@ -117,18 +117,38 @@ export class RemindersService {
 
   findAllForUser(userId: string) {
     return this.prisma.reminder.findMany({
-      where: { userId },
+      where: {
+        userId,
+        OR: [
+          { messageId: null },
+          { message: { thread: { members: { some: { userId } } } } },
+        ],
+      },
       orderBy: { remindAt: 'asc' },
       include: REMINDER_INCLUDE,
       take: 500,
     });
   }
 
-  private async findOwned(id: string, userId: string) {
+  private async findOwned(
+    id: string,
+    userId: string,
+    requireMessageAccess = true,
+  ) {
     const reminder = await this.prisma.reminder.findUnique({ where: { id } });
     if (!reminder) throw new NotFoundException('Không tìm thấy nhắc hẹn');
     if (reminder.userId !== userId)
       throw new ForbiddenException('Không có quyền với nhắc hẹn này');
+    if (requireMessageAccess && reminder.messageId) {
+      const message = await this.prisma.chatMessage.findFirst({
+        where: {
+          id: reminder.messageId,
+          thread: { members: { some: { userId } } },
+        },
+        select: { id: true },
+      });
+      if (!message) throw new NotFoundException('Không tìm thấy nhắc hẹn');
+    }
     return reminder;
   }
 
@@ -174,7 +194,7 @@ export class RemindersService {
   }
 
   async remove(id: string, userId: string) {
-    await this.findOwned(id, userId);
+    await this.findOwned(id, userId, false);
     await this.prisma.reminder.delete({ where: { id } });
     return { success: true };
   }
@@ -214,6 +234,22 @@ export class RemindersService {
     });
 
     for (const r of reminders) {
+      if (r.messageId) {
+        const message = await this.prisma.chatMessage.findFirst({
+          where: {
+            id: r.messageId,
+            thread: { members: { some: { userId: r.userId } } },
+          },
+          select: { id: true },
+        });
+        if (!message) {
+          await this.prisma.reminder.update({
+            where: { id: r.id },
+            data: { isActive: false },
+          });
+          continue;
+        }
+      }
       const recurrence = (r.recurrence as unknown as Recurrence) ?? null;
       const notifyBefore = (r.notifyBefore as unknown as NotifyBefore) ?? null;
       const { fireMain, firePre } = checkReminderFire({

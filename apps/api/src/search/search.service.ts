@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma.service';
 export class SearchService {
   constructor(private prisma: PrismaService) {}
 
-  async globalSearch(query: string, userId: string) {
+  async globalSearch(query: string, userId: string, isSuperAdmin = false) {
     const safeQuery = typeof query === 'string' ? query.trim() : '';
     if (!safeQuery || safeQuery.length < 2)
       return { users: [], tasks: [], chat: [] };
@@ -38,15 +38,13 @@ export class SearchService {
       take: 5,
     });
 
-    // Search Chat Messages (only in workspaces the user is a member of)
+    // Search Chat Messages (only in threads the user is a member of)
     const chat = await this.prisma.chatMessage.findMany({
       where: {
         isDeleted: false,
         contentText: { contains: safeQuery, mode: 'insensitive' },
         thread: {
-          workspace: {
-            members: { some: { userId } },
-          },
+          ...(isSuperAdmin ? {} : { members: { some: { userId } } }),
         },
       },
       select: {

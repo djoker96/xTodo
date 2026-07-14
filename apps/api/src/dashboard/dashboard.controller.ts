@@ -24,6 +24,7 @@ export class DashboardController {
   }
 
   @Roles(Role.ADMIN)
+  @UseGuards(RolesGuard)
   @Get('admin/audit-logs')
   getAuditLogs() {
     return this.dashboardService.getAuditLogs();

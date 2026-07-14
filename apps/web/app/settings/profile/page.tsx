@@ -11,11 +11,9 @@ import { DatePicker } from "@/components/date-picker/date-picker";
 import { api } from "@/lib/axios";
 import { useAuthStore } from "@/lib/auth-store";
 import { showAppDialog } from "@/components/app-dialog";
-import { useRouter } from "next/navigation";
 
 export default function ProfilePage() {
   const { user, setUser } = useAuthStore();
-  const router = useRouter();
   const [fullName, setFullName] = useState("");
   const [emailNotifications, setEmailNotifications] = useState(true);
   const [readReceiptsEnabled, setReadReceiptsEnabled] = useState(true);
@@ -194,13 +192,13 @@ export default function ProfilePage() {
       showAppDialog({
         title: "Đổi mật khẩu thành công",
         description:
-          "Bạn có thể sử dụng mật khẩu mới cho lần đăng nhập tiếp theo.",
+          "Phiên đăng nhập của bạn đã được làm mới bằng mật khẩu mới.",
         ctaLabel: "Hoàn tất",
       });
       setOldPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      router.push("/");
+      window.location.assign("/");
     } catch (err: any) {
       console.error(err);
       showAppDialog({

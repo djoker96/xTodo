@@ -8,19 +8,27 @@ import {
   Put,
   Delete,
   Req,
+  Res,
   BadRequestException,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
+import { AuthService } from '../auth/auth.service';
+import { ChatGateway } from '../chat/chat.gateway';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { Role } from '@9chum/shared';
 import { uploadPath } from '../common/validation';
+import type { Response } from 'express';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('users')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly authService: AuthService,
+    private readonly chatGateway: ChatGateway,
+  ) {}
 
   @Get('directory')
   getDirectory() {
@@ -72,12 +80,29 @@ export class UsersController {
   }
 
   @Put('me/password')
-  updateMyPassword(@Body() body: any, @Req() req: any) {
-    return this.usersService.changePassword(
+  async updateMyPassword(
+    @Body() body: any,
+    @Req() req: any,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.usersService.changePassword(
       req.user.id,
       body.oldPassword,
       body.newPassword,
     );
+    const { access_token, user } = await this.authService.login({
+      ...req.user,
+      mustChangePassword: false,
+      sessionVersion: result.sessionVersion,
+    });
+    res.cookie('auth_token', access_token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 12 * 60 * 60 * 1000,
+    });
+    this.chatGateway.disconnectUser(req.user.id);
+    return { success: true, user };
   }
 
   @Roles(Role.ADMIN)
@@ -88,7 +113,7 @@ export class UsersController {
 
   @Roles(Role.ADMIN)
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+  async update(@Param('id') id: string, @Body() body: any, @Req() req: any) {
     // Whitelist admin-editable fields (avoid mass assignment)
     const data: any = {};
     if (body.fullName !== undefined) data.fullName = body.fullName;
@@ -108,24 +133,35 @@ export class UsersController {
         );
       }
     }
-    return this.usersService.update(id, data);
+    const updated = await this.usersService.update(id, data);
+    if (
+      id !== req.user.id &&
+      (data.role !== undefined || data.status !== undefined)
+    ) {
+      this.chatGateway.disconnectUser(id);
+    }
+    return updated;
   }
 
   @Roles(Role.ADMIN)
   @Put(':id/reset-password')
-  resetPassword(@Param('id') id: string, @Req() req: any) {
+  async resetPassword(@Param('id') id: string, @Req() req: any) {
     if (id === req.user.id) {
       throw new BadRequestException('Không thể tự đặt lại mật khẩu của mình');
     }
-    return this.usersService.resetPassword(id);
+    const result = await this.usersService.resetPassword(id);
+    this.chatGateway.disconnectUser(id);
+    return result;
   }
 
   @Roles(Role.ADMIN)
   @Delete(':id')
-  remove(@Param('id') id: string, @Req() req: any) {
+  async remove(@Param('id') id: string, @Req() req: any) {
     if (id === req.user.id) {
       throw new BadRequestException('Không thể xoá tài khoản của chính mình');
     }
-    return this.usersService.remove(id);
+    const result = await this.usersService.remove(id);
+    this.chatGateway.disconnectUser(id);
+    return result;
   }
 }

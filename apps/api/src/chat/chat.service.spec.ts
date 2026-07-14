@@ -54,6 +54,11 @@ describe('ChatService — trả lời trong chuỗi (threaded replies)', () => {
         findMany: jest.fn().mockResolvedValue([]),
         upsert: jest.fn().mockResolvedValue({}),
         update: jest.fn().mockResolvedValue({}),
+        delete: jest.fn().mockResolvedValue({ id: 'member-1' }),
+      },
+      reminder: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      attachment: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'attachment-1' }),
       },
       chatMessage: {
         create: jest.fn().mockResolvedValue({
@@ -72,6 +77,7 @@ describe('ChatService — trả lời trong chuỗi (threaded replies)', () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
     };
+    prisma.$transaction = jest.fn((callback) => callback(prisma));
     notifications = { createNotification: jest.fn() };
     service = new ChatService(prisma, notifications);
   });
@@ -94,6 +100,47 @@ describe('ChatService — trả lời trong chuỗi (threaded replies)', () => {
   it('gửi tin nhắn thường (không parentId) thì KHÔNG đụng tới replyCount', async () => {
     await service.saveMessage('th1', ACTOR, {}, 'tin nhắn gốc');
     expect(prisma.chatMessage.update).not.toHaveBeenCalled();
+  });
+
+  it('từ chối gắn file chat không do người gửi tải lên', async () => {
+    prisma.attachment.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.saveMessage(
+        'th1',
+        ACTOR,
+        { fileUrl: '/uploads/foreign.png' },
+        'tin nhắn có tệp',
+      ),
+    ).rejects.toThrow('Tệp chat phải là tệp do bạn tải lên');
+    expect(prisma.chatMessage.create).not.toHaveBeenCalled();
+  });
+
+  it('vô hiệu hóa reminder của thành viên vừa bị gỡ khỏi thread', async () => {
+    prisma.user.findUnique.mockResolvedValue(ACTOR);
+
+    await service.removeThreadMember('th1', 'u2', 'u1');
+
+    expect(prisma.reminder.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'u2', threadId: 'th1', isActive: true },
+      data: { isActive: false },
+    });
+  });
+
+  it('rollback việc gỡ thành viên nếu không thể vô hiệu hóa reminder', async () => {
+    prisma.user.findUnique.mockResolvedValue(ACTOR);
+    prisma.reminder.updateMany.mockRejectedValueOnce(
+      new Error('database unavailable'),
+    );
+
+    await expect(service.removeThreadMember('th1', 'u2', 'u1')).rejects.toThrow(
+      'database unavailable',
+    );
+
+    expect(prisma.$transaction).toHaveBeenCalled();
+    expect(prisma.chatThreadMember.delete).toHaveBeenCalledWith({
+      where: { threadId_userId: { threadId: 'th1', userId: 'u2' } },
+    });
   });
 
   it('getMessageReplies: chỉ lấy con của tin nhắn cha, che nội dung trả lời đã thu hồi', async () => {
@@ -148,6 +195,33 @@ describe('ChatService — trả lời trong chuỗi (threaded replies)', () => {
       }),
     );
     expect(prisma.chatMessage.findMany).not.toHaveBeenCalled();
+  });
+
+  it('searchMessages chỉ trả tin nhắn từ thread mà người dùng là thành viên', async () => {
+    await service.searchMessages('ws1', 'bí mật', ACTOR);
+
+    expect(prisma.chatMessage.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          thread: {
+            workspaceId: 'ws1',
+            members: { some: { userId: 'u1' } },
+          },
+        }),
+      }),
+    );
+  });
+
+  it('super admin searchMessages không cần là thành viên thread', async () => {
+    await service.searchMessages('ws1', 'bí mật', SUPER_ACTOR);
+
+    expect(prisma.chatMessage.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          thread: { workspaceId: 'ws1' },
+        }),
+      }),
+    );
   });
 
   it('chỉ trả read receipt khi cả người xem và người đọc đều bật', async () => {

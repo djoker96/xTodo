@@ -11,12 +11,25 @@ import {
 import { AuthService } from './auth.service';
 import type { Response, Request } from 'express';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { ChatGateway } from '../chat/chat.gateway';
 import { emailAddress, requiredSecret } from '../common/validation';
 import { Throttle } from '@nestjs/throttler';
 
+function authTokenFromRequest(req: Request): string | undefined {
+  const cookieToken = req.cookies?.['auth_token'];
+  if (typeof cookieToken === 'string') return cookieToken;
+
+  const authorization = req.headers.authorization;
+  const bearerMatch = authorization?.match(/^Bearer\s+(.+)$/i);
+  return bearerMatch?.[1];
+}
+
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly chatGateway: ChatGateway,
+  ) {}
 
   @Post('login')
   @Throttle({
@@ -31,7 +44,7 @@ export class AuthController {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const { access_token } = await this.authService.login(user);
+    const { access_token, user: safeUser } = await this.authService.login(user);
 
     res.cookie('auth_token', access_token, {
       httpOnly: true,
@@ -40,11 +53,15 @@ export class AuthController {
       maxAge: 12 * 60 * 60 * 1000,
     });
 
-    return { message: 'Logged in successfully', user };
+    return { message: 'Logged in successfully', user: safeUser };
   }
 
   @Post('logout')
-  async logout(@Res({ passthrough: true }) res: Response) {
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const userId = await this.authService.revokeSessionForToken(
+      authTokenFromRequest(req),
+    );
+    if (userId) this.chatGateway.disconnectUser(userId);
     res.clearCookie('auth_token');
     return { message: 'Logged out successfully' };
   }

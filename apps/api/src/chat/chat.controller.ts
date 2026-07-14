@@ -129,12 +129,18 @@ export class ChatController {
   }
 
   @Delete('threads/:id/members/:userId')
-  removeThreadMember(
+  async removeThreadMember(
     @Param('id') id: string,
     @Param('userId') userId: string,
     @Request() req,
   ) {
-    return this.chatService.removeThreadMember(id, userId, req.user.id);
+    const member = await this.chatService.removeThreadMember(
+      id,
+      userId,
+      req.user.id,
+    );
+    this.chatGateway.evictUserFromThread(id, userId);
+    return member;
   }
 
   @Delete('threads/:id')

@@ -10,6 +10,10 @@ export class SearchController {
 
   @Get()
   search(@Query('q') q: string, @Req() req: Request) {
-    return this.searchService.globalSearch(q || '', (req.user as any).id);
+    return this.searchService.globalSearch(
+      q || '',
+      (req.user as any).id,
+      !!(req.user as any).isSuperAdmin,
+    );
   }
 }

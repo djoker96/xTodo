@@ -31,12 +31,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (
       !user ||
       user.status !== 'ACTIVE' ||
+      !Number.isInteger(payload.sv) ||
+      user.sessionVersion !== payload.sv ||
       user.organization?.isActive === false
     ) {
       throw new UnauthorizedException('User is inactive or not found');
     }
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { passwordHash, organization, ...rest } = user;
+    const { passwordHash, organization, sessionVersion, ...rest } = user;
     return {
       ...rest,
       organization: organization
