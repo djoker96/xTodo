@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "xManager",
-  description: "Hệ thống quản lý công việc và cộng tác nội bộ xManager",
+  title: "xTodo by vnStack",
+  description:
+    "Hệ thống quản lý công việc trực quan, nhanh chóng & hiệu quả cho cá nhân và nội bộ công ty.",
   icons: {
     icon: [
       { url: "/favicon_io/favicon.ico" },
