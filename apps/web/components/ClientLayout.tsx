@@ -435,7 +435,7 @@ export default function ClientLayout({
                 {unreadCount > 0 && (
                   <Badge
                     variant="destructive"
-                    className="absolute -top-1 -right-1 px-1 min-w-[1.25rem] flex items-center justify-center text-[10px]"
+                    className="absolute -top-1 -right-1 min-w-[1.25rem] bg-red-600 px-1 text-[12px] text-white dark:bg-red-600"
                   >
                     {unreadCount}
                   </Badge>
