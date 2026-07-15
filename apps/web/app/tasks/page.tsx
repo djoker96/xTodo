@@ -134,19 +134,9 @@ function TasksPageContent() {
   const router = useRouter();
   const pathname = usePathname();
 
-  const [currentTab, setCurrentTab] = useState(
-    searchParams.get("tab") || "list",
-  );
-
-  useEffect(() => {
-    const tab = searchParams.get("tab") || "list";
-    if (tab !== currentTab) {
-      setCurrentTab(tab);
-    }
-  }, [searchParams, currentTab]);
+  const currentTab = searchParams.get("tab") || "list";
 
   const handleTabChange = (value: string) => {
-    setCurrentTab(value);
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", value);
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });

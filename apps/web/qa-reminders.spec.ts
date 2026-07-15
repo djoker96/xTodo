@@ -53,7 +53,7 @@ test.describe("Nhắc Hẹn", () => {
     await expect(tasksSubmenu).toBeVisible();
     await expect(
       tasksSubmenu.getByRole("link", { name: "Danh sách Task" }),
-    ).toHaveAttribute("href", "/tasks");
+    ).toHaveAttribute("href", "/tasks?tab=list");
     await expect(
       tasksSubmenu.getByRole("link", { name: "Danh sách Task" }).locator("svg"),
     ).toHaveCount(1);
@@ -75,6 +75,7 @@ test.describe("Nhắc Hẹn", () => {
       name: "Danh sách Task",
     });
     await tasksList.click();
+    await expect(page).toHaveURL(/\/tasks\?tab=list$/);
     await expect(tasksList).toHaveCSS("background-color", "rgb(229, 229, 229)");
     await expect(tasksParent).not.toHaveCSS(
       "background-color",
