@@ -117,11 +117,7 @@ export default function TaskForm({
         priority,
         assigneeIds,
         startDate: startDate ? new Date(startDate).toISOString() : null,
-        dueDate: recurrence
-          ? null
-          : dueDate
-            ? new Date(dueDate).toISOString()
-            : null,
+        dueDate: dueDate ? new Date(dueDate).toISOString() : null,
         recurrence,
       });
       if (reminderDraft) {
@@ -274,7 +270,15 @@ export default function TaskForm({
                         }
                       }}
                     >
-                      {u.fullName}
+                      <span className="flex items-center gap-2">
+                        <Avatar className="h-6 w-6">
+                          <AvatarImage src={u.avatarUrl || ""} />
+                          <AvatarFallback>
+                            {u.fullName?.[0] || "?"}
+                          </AvatarFallback>
+                        </Avatar>
+                        {u.fullName}
+                      </span>
                     </DropdownMenuCheckboxItem>
                   );
                 })}
@@ -327,7 +331,7 @@ export default function TaskForm({
               />
             </div>
 
-            {!recurrence && (
+            {(!recurrence || dueDate) && (
               <div className="space-y-2">
                 <div className="flex items-center justify-start gap-3 mb-2">
                   <label className="text-sm font-medium leading-none block">
@@ -421,7 +425,11 @@ export default function TaskForm({
               open={recDialogOpen}
               onOpenChange={setRecDialogOpen}
               value={recurrence}
-              onSave={setRecurrence}
+              dueDate={dueDate}
+              onSave={(rec, nextDueDate) => {
+                setRecurrence(rec);
+                setDueDate(nextDueDate ?? "");
+              }}
             />
           </div>
 

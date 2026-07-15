@@ -1,4 +1,5 @@
 import { occursOn, describeRecurrence, isValidRecurrence } from '@9chum/shared';
+import { TasksService } from './tasks.service';
 
 describe('occursOn', () => {
   // 2026-07-12 là Chủ nhật; 2026-07-14 là thứ 3 (tuần 2 của tháng: ngày 8-14)
@@ -109,6 +110,39 @@ describe('isValidRecurrence', () => {
     ).toBe(false);
     expect(isValidRecurrence({ type: 'DAILY', anchorDate: '2026-07-12' })).toBe(
       true,
+    );
+  });
+});
+
+describe('TasksService recurrence due date', () => {
+  it('keeps a due date on a recurring task', async () => {
+    const create = jest.fn().mockImplementation(({ data }) => ({
+      id: 't1',
+      ...data,
+      owner: { fullName: 'Admin' },
+      assignees: [],
+    }));
+    const service = new TasksService(
+      {
+        $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]),
+        task: { create },
+      } as any,
+      { createNotification: jest.fn() } as any,
+    );
+
+    await service.create(
+      {
+        title: 'Task lặp có hạn',
+        assigneeIds: [],
+        dueDate: '2026-07-31',
+        recurrence: { type: 'DAILY', anchorDate: '2026-07-15' },
+      },
+      'u1',
+      'o1',
+    );
+
+    expect(create.mock.calls[0][0].data.dueDate).toEqual(
+      new Date('2026-07-31'),
     );
   });
 });

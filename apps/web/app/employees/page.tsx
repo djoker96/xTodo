@@ -6,10 +6,16 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import UserCreateDialog from "@/components/users/UserCreateDialog";
+import { useAuthStore } from "@/lib/auth-store";
+import { Plus } from "@phosphor-icons/react";
 
 export default function DirectoryPage() {
   const [employees, setEmployees] = useState<any[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const currentUser = useAuthStore((state) => state.user);
 
   useEffect(() => {
     fetchDirectory();
@@ -62,7 +68,15 @@ export default function DirectoryPage() {
 
   return (
     <div className="p-8 w-full">
-      <h1 className="text-3xl font-bold tracking-tight mb-6">Nhân viên</h1>
+      <div className="mb-6 flex items-center justify-between">
+        <h1 className="text-3xl font-bold tracking-tight">Nhân viên</h1>
+        {currentUser?.role === "ADMIN" && (
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Thêm nhân viên
+          </Button>
+        )}
+      </div>
 
       <div className="mb-8">
         <Input
@@ -128,6 +142,11 @@ export default function DirectoryPage() {
           </div>
         )}
       </div>
+      <UserCreateDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onCreated={fetchDirectory}
+      />
     </div>
   );
 }

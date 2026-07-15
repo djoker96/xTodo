@@ -29,7 +29,11 @@ export default function LoginPage() {
     try {
       const res = await api.post("/auth/login", { email, password });
       setUser(res.data.user);
-      router.push(res.data.user.mustChangePassword ? "/settings/profile" : "/");
+      router.replace(
+        res.data.user.mustChangePassword
+          ? "/settings/profile"
+          : "/tasks?tab=board",
+      );
     } catch (err: any) {
       console.error("Login error:", err);
       if (err.response) {

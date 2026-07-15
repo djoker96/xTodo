@@ -32,6 +32,7 @@ import {
 import { Calendar } from "@/components/ui/calendar";
 import { DatePicker } from "@/components/date-picker/date-picker";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { todayLocalYMD } from "@/lib/utils";
 import { vi } from "date-fns/locale";
 
@@ -53,17 +54,21 @@ export default function RecurrenceDialog({
   open,
   onOpenChange,
   value,
+  dueDate,
   onSave,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   value: Recurrence | null;
-  onSave: (rec: Recurrence) => void;
+  dueDate?: string | null;
+  onSave: (rec: Recurrence, dueDate: string | null) => void;
 }) {
   const [type, setType] = useState<RecurrenceType>("DAILY");
   const [anchorDate, setAnchorDate] = useState(todayLocalYMD());
   const [dates, setDates] = useState<string[]>([]);
   const [weekdays, setWeekdays] = useState<number[]>([]);
+  const [hasDueDate, setHasDueDate] = useState(false);
+  const [expectedEndDate, setExpectedEndDate] = useState("");
 
   // Mỗi lần mở dialog: nạp lại giá trị hiện có (sửa) hoặc reset về mặc định (tạo mới)
   useEffect(() => {
@@ -72,8 +77,10 @@ export default function RecurrenceDialog({
       setAnchorDate(value?.anchorDate ?? todayLocalYMD());
       setDates(value?.dates ?? []);
       setWeekdays(value?.weekdays ?? []);
+      setHasDueDate(!!dueDate);
+      setExpectedEndDate(dueDate ?? "");
     }
-  }, [open, value]);
+  }, [dueDate, open, value]);
 
   const needsWeekdays = type === "WEEKLY_DAYS" || type === "MONTHLY_DAYS";
   const isValid =
@@ -201,6 +208,29 @@ export default function RecurrenceDialog({
             </div>
           )}
 
+          <div className="space-y-2 border-t pt-4">
+            <div className="flex items-center gap-3">
+              <Switch
+                id="recurrence-due-date-switch"
+                checked={hasDueDate}
+                onCheckedChange={setHasDueDate}
+              />
+              <label
+                htmlFor="recurrence-due-date-switch"
+                className="text-sm font-medium cursor-pointer"
+              >
+                Có ngày dự kiến kết thúc
+              </label>
+            </div>
+            {hasDueDate && (
+              <DatePicker
+                date={expectedEndDate}
+                setDate={setExpectedEndDate}
+                className="w-full h-10"
+              />
+            )}
+          </div>
+
           {isValid && (
             <p className="text-sm text-muted-foreground">
               ↻ {describeRecurrence(current)}
@@ -218,9 +248,9 @@ export default function RecurrenceDialog({
           </Button>
           <Button
             type="button"
-            disabled={!isValid}
+            disabled={!isValid || (hasDueDate && !expectedEndDate)}
             onClick={() => {
-              onSave(current);
+              onSave(current, hasDueDate ? expectedEndDate : null);
               onOpenChange(false);
             }}
           >

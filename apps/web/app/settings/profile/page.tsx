@@ -11,6 +11,10 @@ import { DatePicker } from "@/components/date-picker/date-picker";
 import { api } from "@/lib/axios";
 import { useAuthStore } from "@/lib/auth-store";
 import { showAppDialog } from "@/components/app-dialog";
+import {
+  isStrongPassword,
+  PasswordRequirements,
+} from "@/components/password-requirements";
 
 export default function ProfilePage() {
   const { user, setUser } = useAuthStore();
@@ -185,6 +189,15 @@ export default function ProfilePage() {
       });
       return;
     }
+    if (!isStrongPassword(newPassword)) {
+      showAppDialog({
+        title: "Mật khẩu chưa đủ mạnh",
+        description:
+          "Mật khẩu cần ít nhất 8 ký tự, 1 ký tự viết hoa và 1 ký tự đặc biệt.",
+        ctaLabel: "Kiểm tra lại",
+      });
+      return;
+    }
     try {
       setPasswordLoading(true);
       await api.put("/users/me/password", { oldPassword, newPassword });
@@ -198,7 +211,7 @@ export default function ProfilePage() {
       setOldPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      window.location.assign("/");
+      window.location.assign("/tasks?tab=board");
     } catch (err: any) {
       console.error(err);
       showAppDialog({
@@ -305,6 +318,7 @@ export default function ProfilePage() {
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
             />
+            <PasswordRequirements password={newPassword} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="confirmPassword">Xác nhận mật khẩu mới</Label>
@@ -315,7 +329,13 @@ export default function ProfilePage() {
               onChange={(e) => setConfirmPassword(e.target.value)}
             />
           </div>
-          <Button onClick={handleChangePassword} disabled={passwordLoading}>
+          <Button
+            onClick={handleChangePassword}
+            disabled={
+              passwordLoading ||
+              (!!newPassword && !isStrongPassword(newPassword))
+            }
+          >
             {passwordLoading ? "Đang xử lý..." : "Đổi mật khẩu"}
           </Button>
         </div>

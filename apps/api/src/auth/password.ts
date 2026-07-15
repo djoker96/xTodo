@@ -4,15 +4,13 @@ import { randomBytes } from 'crypto';
 export function assertStrongPassword(password: string): void {
   if (
     typeof password !== 'string' ||
-    password.length < 12 ||
+    password.length < 8 ||
     Buffer.byteLength(password, 'utf8') > 72 ||
-    !/[a-z]/.test(password) ||
     !/[A-Z]/.test(password) ||
-    !/\d/.test(password) ||
     !/[^A-Za-z0-9]/.test(password)
   ) {
     throw new BadRequestException(
-      'Mật khẩu phải dài 12–72 byte, gồm chữ hoa, chữ thường, số và ký tự đặc biệt',
+      'Mật khẩu phải có ít nhất 8 ký tự, gồm chữ hoa và ký tự đặc biệt (tối đa 72 byte)',
     );
   }
 }

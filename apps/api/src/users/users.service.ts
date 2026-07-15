@@ -154,15 +154,79 @@ export class UsersService {
     return result;
   }
 
-  // Soft delete: users own tasks/comments/messages (relations are Restrict, no
-  // cascade), so a hard delete would fail. Deactivating blocks login (auth checks
-  // status === 'ACTIVE') and preserves history.
-  async remove(id: string) {
+  async remove(id: string, replacementOwnerId: string) {
     const user = await this.prisma.user.findFirst({ where: { id } });
     if (!user) throw new NotFoundException('User not found');
-    await this.prisma.user.update({
-      where: { id },
-      data: { status: 'INACTIVE', sessionVersion: { increment: 1 } },
+    const requestedReplacement = await this.prisma.user.findFirst({
+      where: { id: replacementOwnerId, organizationId: user.organizationId },
+      select: { id: true },
+    });
+    const replacement =
+      requestedReplacement ??
+      (await this.prisma.user.findFirst({
+        where: { id: { not: id }, organizationId: user.organizationId },
+        select: { id: true },
+        orderBy: { createdAt: 'asc' },
+      }));
+    const ownedTaskCount = await this.prisma.task.count({
+      where: { ownerId: id },
+    });
+    if (ownedTaskCount > 0 && !replacement) {
+      throw new BadRequestException(
+        'Không thể xoá người dùng cuối cùng khi họ còn sở hữu công việc',
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const messageIds = (
+        await tx.chatMessage.findMany({
+          where: { userId: id },
+          select: { id: true },
+        })
+      ).map((message) => message.id);
+
+      if (messageIds.length) {
+        await tx.chatMessage.updateMany({
+          where: {
+            OR: [
+              { parentId: { in: messageIds } },
+              { quotedMessageId: { in: messageIds } },
+            ],
+          },
+          data: { parentId: null, quotedMessageId: null },
+        });
+        await tx.reminder.deleteMany({
+          where: { messageId: { in: messageIds } },
+        });
+        await tx.mention.deleteMany({
+          where: { messageId: { in: messageIds } },
+        });
+        await tx.chatAttachment.deleteMany({
+          where: { messageId: { in: messageIds } },
+        });
+        await tx.chatMessage.deleteMany({ where: { id: { in: messageIds } } });
+      }
+
+      // Công việc vẫn được giữ lại và chuyển quyền sở hữu cho admin thực hiện xoá.
+      if (ownedTaskCount > 0) {
+        await tx.task.updateMany({
+          where: { ownerId: id },
+          data: { ownerId: replacement!.id },
+        });
+      }
+      await tx.taskAssignee.deleteMany({ where: { userId: id } });
+      await tx.taskComment.deleteMany({ where: { userId: id } });
+      await tx.taskActivityLog.deleteMany({ where: { userId: id } });
+      await tx.chatWorkspaceMember.deleteMany({ where: { userId: id } });
+      await tx.chatThreadMember.deleteMany({ where: { userId: id } });
+      await tx.notification.deleteMany({ where: { userId: id } });
+      await tx.attachment.deleteMany({ where: { uploaderId: id } });
+      await tx.reminder.deleteMany({ where: { userId: id } });
+      await tx.mention.deleteMany({ where: { userId: id } });
+      await tx.auditLog.updateMany({
+        where: { userId: id },
+        data: { userId: null },
+      });
+      await tx.user.delete({ where: { id } });
     });
     return { success: true };
   }

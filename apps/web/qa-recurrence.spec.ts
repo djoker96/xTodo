@@ -18,7 +18,7 @@ const TASK_TITLE = `Task lặp QA ${Date.now()}`;
 test.describe.configure({ mode: "serial" });
 
 test.describe("Đặt tần suất", () => {
-  test("Tạo task lặp hàng ngày: dialog, ẩn ngày kết thúc, badge", async ({
+  test("Tạo task lặp hàng ngày: dialog có tuỳ chọn ngày kết thúc, badge", async ({
     page,
   }) => {
     await login(page, QA_USER.email);
@@ -39,6 +39,9 @@ test.describe("Đặt tần suất", () => {
     await expect(
       page.getByRole("dialog").getByText("Đặt tần suất"),
     ).toBeVisible();
+    await page.locator('label[for="recurrence-due-date-switch"]').click();
+    await expect(page.getByRole("dialog").getByText("Chọn ngày")).toBeVisible();
+    await page.locator('label[for="recurrence-due-date-switch"]').click();
     // mặc định "Lặp lại hàng ngày" — Lưu luôn
     await page.getByRole("button", { name: "Lưu tần suất" }).click();
     // dialog animates out (data-closed) before fully unmounting — wait it out to avoid

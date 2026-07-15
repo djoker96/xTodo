@@ -160,7 +160,7 @@ export class UsersController {
     if (id === req.user.id) {
       throw new BadRequestException('Không thể xoá tài khoản của chính mình');
     }
-    const result = await this.usersService.remove(id);
+    const result = await this.usersService.remove(id, req.user.id);
     this.chatGateway.disconnectUser(id);
     return result;
   }

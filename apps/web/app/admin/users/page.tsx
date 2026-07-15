@@ -30,9 +30,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DatePicker } from "@/components/date-picker/date-picker";
 import { Key, Pencil, Plus, Trash } from "@phosphor-icons/react";
 import { toast } from "sonner";
+import UserCreateDialog from "@/components/users/UserCreateDialog";
 
 const ROLE_MAP: Record<string, string> = {
   ADMIN: "Quản trị",
@@ -53,13 +53,6 @@ export default function UsersPage() {
   const [status, setStatus] = useState("ACTIVE");
   const [saving, setSaving] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [newEmail, setNewEmail] = useState("");
-  const [newFullName, setNewFullName] = useState("");
-  const [newRole, setNewRole] = useState("USER");
-  const [newDateOfBirth, setNewDateOfBirth] = useState("");
-  const [newJoinDate, setNewJoinDate] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     fetchUsers();
@@ -73,43 +66,6 @@ export default function UsersPage() {
       console.error("Failed to fetch users", error);
     }
   }
-
-  const openCreate = () => {
-    setNewEmail("");
-    setNewFullName("");
-    setNewRole("USER");
-    setNewDateOfBirth("");
-    setNewJoinDate("");
-    setNewPassword("");
-    setCreateOpen(true);
-  };
-
-  const handleCreate = async () => {
-    setCreating(true);
-    try {
-      const res = await api.post("/users", {
-        email: newEmail.trim(),
-        fullName: newFullName.trim(),
-        role: newRole,
-        dateOfBirth: newDateOfBirth || null,
-        joinDate: newJoinDate || null,
-        password: newPassword || undefined,
-      });
-      toast.success("Tạo người dùng thành công");
-      if (res.data.temporaryPassword) {
-        window.prompt(
-          "Sao chép mật khẩu tạm thời và gửi cho người dùng:",
-          res.data.temporaryPassword,
-        );
-      }
-      setCreateOpen(false);
-      fetchUsers();
-    } catch (error: any) {
-      toast.error(error?.response?.data?.message || "Tạo người dùng thất bại");
-    } finally {
-      setCreating(false);
-    }
-  };
 
   const openEdit = (user: any) => {
     setEditing(user);
@@ -158,14 +114,14 @@ export default function UsersPage() {
   const handleDelete = async (user: any) => {
     if (
       !confirm(
-        `Vô hiệu hoá tài khoản "${user.fullName}"? Người dùng sẽ không thể đăng nhập.`,
+        `Xoá vĩnh viễn tài khoản "${user.fullName}"? Hành động này không thể hoàn tác.`,
       )
     ) {
       return;
     }
     try {
       await api.delete(`/users/${user.id}`);
-      toast.success("Đã vô hiệu hoá người dùng");
+      toast.success("Đã xoá người dùng");
       fetchUsers();
     } catch (error: any) {
       toast.error(error?.response?.data?.message || "Xoá thất bại");
@@ -190,7 +146,7 @@ export default function UsersPage() {
           <CardTitle className="text-2xl font-bold">
             Quản Lý Người Dùng
           </CardTitle>
-          <Button onClick={openCreate}>
+          <Button onClick={() => setCreateOpen(true)}>
             <Plus className="w-4 h-4 mr-2" />
             Thêm người dùng
           </Button>
@@ -259,9 +215,9 @@ export default function UsersPage() {
                             title={
                               isSelf
                                 ? "Không thể xoá chính mình"
-                                : "Vô hiệu hoá"
+                                : "Xoá người dùng"
                             }
-                            disabled={isSelf || user.status !== "ACTIVE"}
+                            disabled={isSelf}
                             onClick={() => handleDelete(user)}
                           >
                             <Trash className="w-4 h-4 text-destructive" />
@@ -353,80 +309,11 @@ export default function UsersPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Thêm người dùng</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-2">
-              <Label htmlFor="newEmail">Email</Label>
-              <Input
-                id="newEmail"
-                type="email"
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="newFullName">Họ tên</Label>
-              <Input
-                id="newFullName"
-                value={newFullName}
-                onChange={(e) => setNewFullName(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Vai trò</Label>
-              <Select
-                value={newRole}
-                onValueChange={(val) => setNewRole(val || "USER")}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue>{ROLE_MAP[newRole]}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ADMIN">Quản trị</SelectItem>
-                  <SelectItem value="MANAGER">Quản lý</SelectItem>
-                  <SelectItem value="USER">Nhân viên</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Ngày sinh</Label>
-              <DatePicker date={newDateOfBirth} setDate={setNewDateOfBirth} />
-            </div>
-            <div className="space-y-2">
-              <Label>Ngày vào làm</Label>
-              <DatePicker date={newJoinDate} setDate={setNewJoinDate} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="newPassword">Mật khẩu</Label>
-              <Input
-                id="newPassword"
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-              />
-              <p className="text-sm text-muted-foreground">
-                Bỏ trống để hệ thống tạo mật khẩu mạnh ngẫu nhiên. Người dùng
-                phải đổi mật khẩu khi đăng nhập lần đầu.
-              </p>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
-              Huỷ
-            </Button>
-            <Button
-              onClick={handleCreate}
-              disabled={creating || !newEmail.trim() || !newFullName.trim()}
-            >
-              {creating ? "Đang tạo..." : "Tạo"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <UserCreateDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onCreated={fetchUsers}
+      />
     </div>
   );
 }

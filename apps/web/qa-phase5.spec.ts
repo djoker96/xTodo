@@ -17,8 +17,7 @@ test.describe("Phase 5 E2E Tests", () => {
     await page.fill('input[type="password"]', adminPassword);
     await page.click('button[type="submit"]');
 
-    // Wait for navigation to dashboard
-    await expect(page).toHaveURL("http://localhost:6001/");
+    await expect(page).toHaveURL("http://localhost:6001/tasks?tab=board");
   });
 
   test("Epic 24: Dark Mode Toggle should exist and function", async ({
@@ -30,24 +29,11 @@ test.describe("Phase 5 E2E Tests", () => {
     );
     await expect(toggleButton).toBeVisible();
 
-    // Click it to switch theme
+    await expect(page.locator("html")).toHaveClass(/light/);
     await toggleButton.click();
-
-    // In shadcn, the dropdown for light/dark/system might appear, or it might just toggle.
-    // Wait, in our implementation, we used a dropdown menu in the standard shadcn, but we copied the simple toggle variant.
-    // Let's check if the html element gets the dark class.
-
-    // Our ModeToggle component uses: onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-    // We can check if the html tag has class 'dark' or 'light'.
-    // Initially it might be 'system', after click it might be 'dark'
-
-    // We don't assert exactly which one it is because it depends on the system preference initially,
-    // but clicking it multiple times should eventually add 'dark' and 'light' classes.
+    await expect(page.locator("html")).toHaveClass(/dark/);
     await toggleButton.click();
-    await toggleButton.click();
-
-    // Just verify the button exists and does not crash the page.
-    await expect(toggleButton).toBeVisible();
+    await expect(page.locator("html")).toHaveClass(/light/);
   });
 
   test("Epic 27: Rate Limiting should be active", async ({ request }) => {

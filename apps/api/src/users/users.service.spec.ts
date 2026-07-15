@@ -22,21 +22,45 @@ describe('UsersService session revocation', () => {
     );
   });
 
-  it('increments sessionVersion when a user is deactivated', async () => {
-    const update = jest.fn().mockResolvedValue({ id: 'u1' });
+  it('hard-deletes a user and transfers their tasks to the deleting admin', async () => {
+    const tx = {
+      chatMessage: {
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn(),
+        deleteMany: jest.fn(),
+      },
+      reminder: { deleteMany: jest.fn() },
+      mention: { deleteMany: jest.fn() },
+      chatAttachment: { deleteMany: jest.fn() },
+      task: { updateMany: jest.fn() },
+      taskAssignee: { deleteMany: jest.fn() },
+      taskComment: { deleteMany: jest.fn() },
+      taskActivityLog: { deleteMany: jest.fn() },
+      chatWorkspaceMember: { deleteMany: jest.fn() },
+      chatThreadMember: { deleteMany: jest.fn() },
+      notification: { deleteMany: jest.fn() },
+      attachment: { deleteMany: jest.fn() },
+      auditLog: { updateMany: jest.fn() },
+      user: { delete: jest.fn() },
+    };
     const service = new UsersService({
       user: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'u1' }),
-        update,
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce({ id: 'u1', organizationId: 'o1' })
+          .mockResolvedValueOnce({ id: 'admin1' }),
       },
+      task: { count: jest.fn().mockResolvedValue(1) },
+      $transaction: jest.fn((callback) => callback(tx)),
     } as any);
 
-    await service.remove('u1');
+    await service.remove('u1', 'admin1');
 
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 'u1' },
-      data: { status: 'INACTIVE', sessionVersion: { increment: 1 } },
+    expect(tx.task.updateMany).toHaveBeenCalledWith({
+      where: { ownerId: 'u1' },
+      data: { ownerId: 'admin1' },
     });
+    expect(tx.user.delete).toHaveBeenCalledWith({ where: { id: 'u1' } });
   });
 
   it('rejects an avatar URL that is not owned by the user', async () => {

@@ -586,14 +586,16 @@ function TasksPageContent() {
                           {getPriorityBadge(task.priority)}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
-                          {task.recurrence ? (
-                            <span className="flex items-center gap-1">
-                              <ArrowsClockwise className="w-4 h-4" />{" "}
-                              {describeRecurrence(task.recurrence)}
-                            </span>
-                          ) : (
-                            renderDueDate(task.dueDate, isComplete)
-                          )}
+                          <div className="space-y-1">
+                            {task.recurrence && (
+                              <span className="flex items-center gap-1">
+                                <ArrowsClockwise className="w-4 h-4" />{" "}
+                                {describeRecurrence(task.recurrence)}
+                              </span>
+                            )}
+                            {(task.dueDate || !task.recurrence) &&
+                              renderDueDate(task.dueDate, isComplete)}
+                          </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
                           {task.owner?.fullName || "N/A"}

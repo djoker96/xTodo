@@ -9,7 +9,7 @@ export function proxy(request: NextRequest) {
   }
 
   if (token && request.nextUrl.pathname.startsWith("/login")) {
-    return NextResponse.redirect(new URL("/", request.url));
+    return NextResponse.redirect(new URL("/tasks?tab=board", request.url));
   }
 
   return NextResponse.next();

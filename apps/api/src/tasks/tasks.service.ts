@@ -117,8 +117,7 @@ export class TasksService {
         status,
         priority,
         startDate,
-        // Task lặp lại không có ngày kết thúc
-        dueDate: recurrence ? null : dueDate,
+        dueDate,
         recurrence: recurrence
           ? (recurrence as unknown as Prisma.InputJsonValue)
           : undefined,
@@ -280,14 +279,6 @@ export class TasksService {
         throw new BadRequestException('Tần suất lặp lại không hợp lệ');
       }
     }
-    // Derive from the resulting state (existing DB value when this request doesn't touch
-    // recurrence), not just the request body — otherwise a dueDate-only PUT on an
-    // already-recurring task would silently reinstate a due date.
-    const isRecurring =
-      data.recurrence !== undefined
-        ? data.recurrence !== null
-        : !!existing.recurrence;
-
     await this.prisma.task.update({
       where: { id },
       data: {
@@ -297,9 +288,7 @@ export class TasksService {
         status,
         priority,
         startDate,
-        dueDate: isRecurring
-          ? null // task lặp lại không có ngày kết thúc
-          : dueDate,
+        dueDate,
         recurrence: recurrenceUpdate,
         isArchived: status !== undefined ? false : undefined,
         archivedAt: status !== undefined ? null : undefined,

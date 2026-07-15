@@ -210,6 +210,15 @@ export default function TaskDetailPage() {
     }
   };
 
+  const handleUpdateFields = async (fields: Record<string, any>) => {
+    try {
+      const res = await api.put(`/tasks/${params.id}`, fields);
+      setTask(res.data);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   const taskReminder = task?.reminders?.[0] ?? null;
 
   const handleSaveReminder = async (draft: ReminderDraft) => {
@@ -625,7 +634,15 @@ export default function TaskDetailPage() {
                             await handleUpdate("assigneeIds", newAssigneeIds);
                           }}
                         >
-                          {u.fullName}
+                          <span className="flex items-center gap-2">
+                            <Avatar className="h-6 w-6">
+                              <AvatarImage src={u.avatarUrl || ""} />
+                              <AvatarFallback>
+                                {u.fullName?.[0] || "?"}
+                              </AvatarFallback>
+                            </Avatar>
+                            {u.fullName}
+                          </span>
                         </DropdownMenuCheckboxItem>
                       );
                     })}
@@ -725,7 +742,7 @@ export default function TaskDetailPage() {
                   }
                 />
               </div>
-              {!task.recurrence && (
+              {(!task.recurrence || task.dueDate) && (
                 <div className="space-y-1">
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-semibold text-muted-foreground uppercase">
@@ -826,7 +843,17 @@ export default function TaskDetailPage() {
                   open={recDialogOpen}
                   onOpenChange={setRecDialogOpen}
                   value={task.recurrence ?? null}
-                  onSave={(rec) => handleUpdate("recurrence", rec)}
+                  dueDate={
+                    task.dueDate
+                      ? new Date(task.dueDate).toISOString().split("T")[0]
+                      : null
+                  }
+                  onSave={(rec, dueDate) =>
+                    handleUpdateFields({
+                      recurrence: rec,
+                      dueDate: dueDate ? new Date(dueDate).toISOString() : null,
+                    })
+                  }
                 />
               </div>
 

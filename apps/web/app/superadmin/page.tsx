@@ -24,6 +24,10 @@ import {
 } from "@/components/ui/dialog";
 import { Plus } from "@phosphor-icons/react";
 import { toast } from "sonner";
+import {
+  isStrongPassword,
+  PasswordRequirements,
+} from "@/components/password-requirements";
 
 export default function SuperAdminPage() {
   const [orgs, setOrgs] = useState<any[]>([]);
@@ -278,6 +282,7 @@ export default function SuperAdminPage() {
                 value={adminPassword}
                 onChange={(e) => setAdminPassword(e.target.value)}
               />
+              <PasswordRequirements password={adminPassword} />
               <p className="text-sm text-muted-foreground">
                 Bỏ trống để hệ thống tạo mật khẩu mạnh ngẫu nhiên. Admin phải
                 đổi mật khẩu khi đăng nhập lần đầu.
@@ -290,7 +295,12 @@ export default function SuperAdminPage() {
             </Button>
             <Button
               onClick={handleCreate}
-              disabled={creating || !name.trim() || !adminEmail.trim()}
+              disabled={
+                creating ||
+                !name.trim() ||
+                !adminEmail.trim() ||
+                (!!adminPassword && !isStrongPassword(adminPassword))
+              }
             >
               {creating ? "Đang tạo..." : "Tạo"}
             </Button>
@@ -361,13 +371,20 @@ export default function SuperAdminPage() {
                   setNewAdmin({ ...newAdmin, password: e.target.value })
                 }
               />
+              <PasswordRequirements password={newAdmin.password} />
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAdminOrg(null)}>
               Đóng
             </Button>
-            <Button onClick={addAdmin} disabled={!newAdmin.email.trim()}>
+            <Button
+              onClick={addAdmin}
+              disabled={
+                !newAdmin.email.trim() ||
+                (!!newAdmin.password && !isStrongPassword(newAdmin.password))
+              }
+            >
               Thêm admin
             </Button>
           </DialogFooter>
