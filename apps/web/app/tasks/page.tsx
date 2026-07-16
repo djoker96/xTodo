@@ -32,7 +32,7 @@ import {
   ArrowsClockwise,
   Alarm,
 } from "@phosphor-icons/react";
-import { describeRecurrence } from "@9chum/shared";
+import { describeRecurrence, occursOn, toYMD } from "@9chum/shared";
 import KanbanBoard from "@/components/tasks/KanbanBoard";
 import TaskCalendar from "@/components/tasks/TaskCalendar";
 
@@ -50,6 +50,9 @@ const PRIORITY_MAP: Record<string, string> = {
   HIGH: "Cao",
   URGENT: "Khẩn cấp",
 };
+
+const BOARD_TODAY_ONLY_KEY = "tasks-board-today-only";
+const BOARD_INCOMPLETE_ONLY_KEY = "tasks-board-incomplete-only";
 
 const getStatusBadge = (status: string) => {
   const colors: Record<string, string> = {
@@ -148,6 +151,8 @@ function TasksPageContent() {
   const [assigneeFilter, setAssigneeFilter] = useState<string[]>([]);
   const [hideCancelled, setHideCancelled] = useState<boolean>(false);
   const [hidePending, setHidePending] = useState<boolean>(false);
+  const [boardTodayOnly, setBoardTodayOnly] = useState(false);
+  const [boardIncompleteOnly, setBoardIncompleteOnly] = useState(false);
 
   const uniqueOwners = useMemo(() => {
     const owners = new Map();
@@ -177,6 +182,17 @@ function TasksPageContent() {
     () => tasks.filter((t) => !t.isArchived),
     [tasks],
   );
+
+  const boardTasks = useMemo(() => {
+    const today = toYMD(new Date());
+    return nonArchivedTasks.filter((task) => {
+      if (boardIncompleteOnly && task.status === "COMPLETE") return false;
+      if (!boardTodayOnly) return true;
+      return task.recurrence
+        ? occursOn(task.recurrence, today)
+        : task.dueDate && toYMD(new Date(task.dueDate)) === today;
+    });
+  }, [nonArchivedTasks, boardTodayOnly, boardIncompleteOnly]);
 
   const filteredTasks = useMemo(() => {
     return nonArchivedTasks.filter((t) => {
@@ -231,6 +247,16 @@ function TasksPageContent() {
     fetchTasks();
   }, []);
 
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      setBoardTodayOnly(localStorage.getItem(BOARD_TODAY_ONLY_KEY) === "true");
+      setBoardIncompleteOnly(
+        localStorage.getItem(BOARD_INCOMPLETE_ONLY_KEY) === "true",
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   async function fetchTasks() {
     try {
       const res = await api.get("/tasks");
@@ -267,20 +293,62 @@ function TasksPageContent() {
         onValueChange={handleTabChange}
         className="flex-1 flex flex-col overflow-hidden"
       >
-        <TabsList className="mb-4 self-start shrink-0">
-          <TabsTrigger value="list" className="flex items-center gap-2">
-            <LayoutList className="h-4 w-4" />
-            Danh sách
-          </TabsTrigger>
-          <TabsTrigger value="board" className="flex items-center gap-2">
-            <KanbanSquare className="h-4 w-4" />
-            Bảng Kanban
-          </TabsTrigger>
-          <TabsTrigger value="calendar" className="flex items-center gap-2">
-            <CalendarIcon className="h-4 w-4" />
-            Lịch
-          </TabsTrigger>
-        </TabsList>
+        <div className="mb-4 flex shrink-0 flex-wrap items-center gap-6">
+          <TabsList className="self-start">
+            <TabsTrigger value="list" className="flex items-center gap-2">
+              <LayoutList className="h-4 w-4" />
+              Danh sách
+            </TabsTrigger>
+            <TabsTrigger value="board" className="flex items-center gap-2">
+              <KanbanSquare className="h-4 w-4" />
+              Bảng Kanban
+            </TabsTrigger>
+            <TabsTrigger value="calendar" className="flex items-center gap-2">
+              <CalendarIcon className="h-4 w-4" />
+              Lịch
+            </TabsTrigger>
+          </TabsList>
+
+          {currentTab === "board" && (
+            <div className="flex flex-wrap items-center gap-6">
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="board-today-only"
+                  checked={boardTodayOnly}
+                  onCheckedChange={(checked) => {
+                    setBoardTodayOnly(checked);
+                    localStorage.setItem(BOARD_TODAY_ONLY_KEY, String(checked));
+                  }}
+                />
+                <label
+                  htmlFor="board-today-only"
+                  className="cursor-pointer whitespace-nowrap text-sm font-medium text-muted-foreground"
+                >
+                  Chỉ hiện task hôm nay
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="board-incomplete-only"
+                  checked={boardIncompleteOnly}
+                  onCheckedChange={(checked) => {
+                    setBoardIncompleteOnly(checked);
+                    localStorage.setItem(
+                      BOARD_INCOMPLETE_ONLY_KEY,
+                      String(checked),
+                    );
+                  }}
+                />
+                <label
+                  htmlFor="board-incomplete-only"
+                  className="cursor-pointer whitespace-nowrap text-sm font-medium text-muted-foreground"
+                >
+                  Chỉ hiện task chưa hoàn thành
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
 
         <TabsContent
           value="list"
@@ -692,7 +760,7 @@ function TasksPageContent() {
           value="board"
           className="flex-1 min-h-0 m-0 overflow-auto custom-scrollbar"
         >
-          <KanbanBoard tasks={nonArchivedTasks} onTaskUpdate={fetchTasks} />
+          <KanbanBoard tasks={boardTasks} onTaskUpdate={fetchTasks} />
         </TabsContent>
 
         <TabsContent value="calendar" className="flex-1 min-h-0 m-0">

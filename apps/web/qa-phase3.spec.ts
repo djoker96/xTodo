@@ -69,6 +69,75 @@ test.describe("Phase 3 Features", () => {
     }
   });
 
+  test("Kanban lọc task hôm nay, chưa hoàn thành và ghi nhớ lựa chọn", async ({
+    page,
+  }) => {
+    const today = new Date();
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const prefix = `Kanban filter ${Date.now()}`;
+    const payloads = [
+      { title: `${prefix} today`, dueDate: today.toISOString() },
+      {
+        title: `${prefix} complete`,
+        dueDate: today.toISOString(),
+        status: "COMPLETE",
+      },
+      { title: `${prefix} tomorrow`, dueDate: tomorrow.toISOString() },
+    ];
+    const tasks = await Promise.all(
+      payloads.map(async (data) => {
+        const response = await page.request.post(
+          "http://localhost:6002/tasks",
+          {
+            data,
+          },
+        );
+        expect(response.ok()).toBeTruthy();
+        return response.json();
+      }),
+    );
+
+    try {
+      await page.goto("http://localhost:6001/tasks?tab=board");
+      await page.evaluate(() => {
+        localStorage.removeItem("tasks-board-today-only");
+        localStorage.removeItem("tasks-board-incomplete-only");
+      });
+      await page.reload();
+
+      const todayOnly = page.getByRole("switch", {
+        name: "Chỉ hiện task hôm nay",
+      });
+      const incompleteOnly = page.getByRole("switch", {
+        name: "Chỉ hiện task chưa hoàn thành",
+      });
+
+      await expect(page.getByText(payloads[2].title)).toBeVisible();
+      await todayOnly.click();
+      await expect(page.getByText(payloads[0].title)).toBeVisible();
+      await expect(page.getByText(payloads[1].title)).toBeVisible();
+      await expect(page.getByText(payloads[2].title)).toBeHidden();
+
+      await incompleteOnly.click();
+      await expect(page.getByText(payloads[0].title)).toBeVisible();
+      await expect(page.getByText(payloads[1].title)).toBeHidden();
+
+      await page.reload();
+      await expect(todayOnly).toBeChecked();
+      await expect(incompleteOnly).toBeChecked();
+      await expect(page.getByText(payloads[0].title)).toBeVisible();
+      await expect(page.getByText(payloads[1].title)).toBeHidden();
+      await expect(page.getByText(payloads[2].title)).toBeHidden();
+    } finally {
+      await Promise.all(
+        tasks.map((task) =>
+          page.request.delete(`http://localhost:6002/tasks/${task.id}/hard`),
+        ),
+      );
+    }
+  });
+
   test("Epic 17: User Profile & Notification Settings", async ({ page }) => {
     await page.goto("http://localhost:6001/settings/profile");
     await expect(page.locator('h1:has-text("Cài đặt Hồ sơ")')).toBeVisible();
