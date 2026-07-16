@@ -69,10 +69,12 @@ test.describe("Phase 3 Features", () => {
     }
   });
 
-  test("Kanban lọc task hôm nay, chưa hoàn thành và ghi nhớ lựa chọn", async ({
+  test("Kanban lọc task theo ngày, trạng thái và ghi nhớ lựa chọn", async ({
     page,
   }) => {
     const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const prefix = `Kanban filter ${Date.now()}`;
@@ -84,6 +86,12 @@ test.describe("Phase 3 Features", () => {
         status: "COMPLETE",
       },
       { title: `${prefix} tomorrow`, dueDate: tomorrow.toISOString() },
+      { title: `${prefix} overdue`, dueDate: yesterday.toISOString() },
+      {
+        title: `${prefix} completed overdue`,
+        dueDate: yesterday.toISOString(),
+        status: "COMPLETE",
+      },
     ];
     const tasks = await Promise.all(
       payloads.map(async (data) => {
@@ -103,6 +111,7 @@ test.describe("Phase 3 Features", () => {
       await page.evaluate(() => {
         localStorage.removeItem("tasks-board-today-only");
         localStorage.removeItem("tasks-board-incomplete-only");
+        localStorage.removeItem("tasks-board-due-through-today");
       });
       await page.reload();
 
@@ -111,6 +120,9 @@ test.describe("Phase 3 Features", () => {
       });
       const incompleteOnly = page.getByRole("switch", {
         name: "Chỉ hiện task chưa hoàn thành",
+      });
+      const dueThroughToday = page.getByRole("switch", {
+        name: "Hôm nay + task chưa xong trước đó",
       });
 
       await expect(page.getByText(payloads[2].title)).toBeVisible();
@@ -129,6 +141,22 @@ test.describe("Phase 3 Features", () => {
       await expect(page.getByText(payloads[0].title)).toBeVisible();
       await expect(page.getByText(payloads[1].title)).toBeHidden();
       await expect(page.getByText(payloads[2].title)).toBeHidden();
+
+      await incompleteOnly.click();
+      await dueThroughToday.click();
+      await expect(todayOnly).not.toBeChecked();
+      await expect(dueThroughToday).toBeChecked();
+      await expect(page.getByText(payloads[0].title)).toBeVisible();
+      await expect(page.getByText(payloads[1].title)).toBeVisible();
+      await expect(page.getByText(payloads[2].title)).toBeHidden();
+      await expect(page.getByText(payloads[3].title)).toBeVisible();
+      await expect(page.getByText(payloads[4].title)).toBeHidden();
+
+      await page.reload();
+      await expect(todayOnly).not.toBeChecked();
+      await expect(dueThroughToday).toBeChecked();
+      await expect(page.getByText(payloads[3].title)).toBeVisible();
+      await expect(page.getByText(payloads[4].title)).toBeHidden();
     } finally {
       await Promise.all(
         tasks.map((task) =>

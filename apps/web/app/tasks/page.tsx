@@ -53,6 +53,7 @@ const PRIORITY_MAP: Record<string, string> = {
 
 const BOARD_TODAY_ONLY_KEY = "tasks-board-today-only";
 const BOARD_INCOMPLETE_ONLY_KEY = "tasks-board-incomplete-only";
+const BOARD_DUE_THROUGH_TODAY_KEY = "tasks-board-due-through-today";
 
 const getStatusBadge = (status: string) => {
   const colors: Record<string, string> = {
@@ -153,6 +154,7 @@ function TasksPageContent() {
   const [hidePending, setHidePending] = useState<boolean>(false);
   const [boardTodayOnly, setBoardTodayOnly] = useState(false);
   const [boardIncompleteOnly, setBoardIncompleteOnly] = useState(false);
+  const [boardDueThroughToday, setBoardDueThroughToday] = useState(false);
 
   const uniqueOwners = useMemo(() => {
     const owners = new Map();
@@ -187,12 +189,27 @@ function TasksPageContent() {
     const today = toYMD(new Date());
     return nonArchivedTasks.filter((task) => {
       if (boardIncompleteOnly && task.status === "COMPLETE") return false;
-      if (!boardTodayOnly) return true;
-      return task.recurrence
+      const taskDate = task.dueDate ? toYMD(new Date(task.dueDate)) : null;
+      const isTodayTask = task.recurrence
         ? occursOn(task.recurrence, today)
-        : task.dueDate && toYMD(new Date(task.dueDate)) === today;
+        : taskDate === today;
+      if (boardDueThroughToday) {
+        return (
+          isTodayTask ||
+          (!task.recurrence &&
+            task.status !== "COMPLETE" &&
+            taskDate !== null &&
+            taskDate < today)
+        );
+      }
+      return !boardTodayOnly || isTodayTask;
     });
-  }, [nonArchivedTasks, boardTodayOnly, boardIncompleteOnly]);
+  }, [
+    nonArchivedTasks,
+    boardTodayOnly,
+    boardIncompleteOnly,
+    boardDueThroughToday,
+  ]);
 
   const filteredTasks = useMemo(() => {
     return nonArchivedTasks.filter((t) => {
@@ -252,6 +269,9 @@ function TasksPageContent() {
       setBoardTodayOnly(localStorage.getItem(BOARD_TODAY_ONLY_KEY) === "true");
       setBoardIncompleteOnly(
         localStorage.getItem(BOARD_INCOMPLETE_ONLY_KEY) === "true",
+      );
+      setBoardDueThroughToday(
+        localStorage.getItem(BOARD_DUE_THROUGH_TODAY_KEY) === "true",
       );
     });
     return () => cancelAnimationFrame(frame);
@@ -318,6 +338,13 @@ function TasksPageContent() {
                   onCheckedChange={(checked) => {
                     setBoardTodayOnly(checked);
                     localStorage.setItem(BOARD_TODAY_ONLY_KEY, String(checked));
+                    if (checked) {
+                      setBoardDueThroughToday(false);
+                      localStorage.setItem(
+                        BOARD_DUE_THROUGH_TODAY_KEY,
+                        "false",
+                      );
+                    }
                   }}
                 />
                 <label
@@ -344,6 +371,29 @@ function TasksPageContent() {
                   className="cursor-pointer whitespace-nowrap text-sm font-medium text-muted-foreground"
                 >
                   Chỉ hiện task chưa hoàn thành
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="board-due-through-today"
+                  checked={boardDueThroughToday}
+                  onCheckedChange={(checked) => {
+                    setBoardDueThroughToday(checked);
+                    localStorage.setItem(
+                      BOARD_DUE_THROUGH_TODAY_KEY,
+                      String(checked),
+                    );
+                    if (checked) {
+                      setBoardTodayOnly(false);
+                      localStorage.setItem(BOARD_TODAY_ONLY_KEY, "false");
+                    }
+                  }}
+                />
+                <label
+                  htmlFor="board-due-through-today"
+                  className="cursor-pointer whitespace-nowrap text-sm font-medium text-muted-foreground"
+                >
+                  Hôm nay + task chưa xong trước đó
                 </label>
               </div>
             </div>
